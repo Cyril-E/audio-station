@@ -1,0 +1,15 @@
+[Unit]
+Description=Configurer le partage de fichiers SMB d’Audio Station
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/audio-station.env
+ExecStart=/usr/bin/python3 -m audio_station.smb_share
+WorkingDirectory=/opt/audio-station
+StateDirectory=audio-station-smb
+StateDirectoryMode=0755
+PrivateTmp=true
+UMask=0077
+TimeoutStartSec=10min

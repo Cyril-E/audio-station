@@ -398,6 +398,22 @@
         </div>
         <label id="mcp-token-field" hidden><span class="stack-label">Nouveau jeton à copier maintenant</span><input type="text" id="mcp-token" readonly autocomplete="off" spellcheck="false"></label>
       </section>
+      <section class="panel work-panel detail-panel" id="smb-settings" hidden>
+        <h2>Partage réseau des fichiers déposés</h2>
+        <p class="settings-hint">Ouvrez le dossier du Pi depuis le Finder ou un autre client SMB.</p>
+        <div class="fields" id="smb-connection" hidden>
+          <label><span class="stack-label">Adresse SMB</span><input type="text" id="smb-address" readonly></label>
+          <label><span class="stack-label">Nom d’utilisateur SMB</span><input type="text" id="smb-user" readonly></label>
+          <label id="smb-password-field" hidden><span class="stack-label">Mot de passe à copier</span><input type="text" id="smb-password" readonly autocomplete="off" spellcheck="false"></label>
+        </div>
+        <p class="settings-hint" id="smb-status" role="status"></p>
+        <p class="inline-error" id="smb-error" role="alert" hidden></p>
+        <div class="settings-actions">
+          <button class="button primary" type="button" id="smb-enable">Activer le partage SMB</button>
+          <button class="button secondary" type="button" id="smb-show-password" hidden>Afficher le mot de passe</button>
+          <button class="button secondary" type="button" id="smb-disable" hidden>Désactiver le partage SMB</button>
+        </div>
+      </section>
       <section class="panel work-panel detail-panel" id="player-api-settings" hidden>
         <h2>API de lecture</h2>
         <p class="settings-hint">Connectez une télécommande, un logiciel domotique ou un écran externe avec un jeton par appareil. <a class="text-button" href="https://github.com/Cyril-E/audio-station/blob/main/docs/api.md" target="_blank" rel="noopener">Documentation de l’API</a></p>

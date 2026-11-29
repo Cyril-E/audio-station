@@ -18,6 +18,7 @@ IMPORT_DIRECTORY = "audio-station-imports"
 IMPORT_LABEL = "Fichiers déposés sur le Pi"
 MAX_FILE_SIZE = 512 * 1024 * 1024
 RESERVED_SPACE = 32 * 1024 * 1024
+SCAN_INTERVAL = 3
 FORMATS = frozenset({".aac", ".aif", ".aiff", ".alac", ".ape", ".dff", ".dsf", ".flac", ".m4a",
                      ".mp3", ".oga", ".ogg", ".opus", ".tta", ".wav", ".wma", ".wv"})
 NETWORK_FILESYSTEMS = frozenset({"autofs", "cifs", "smb3", "nfs", "nfs4", "9p", "ceph", "fuse.glusterfs", "fuse.sshfs"})
@@ -69,6 +70,9 @@ class LocalMusic:
         self.transfer = threading.Lock()
         self.pending_index = threading.Event()
         self.next_index = 0
+        self.next_scan = 0
+        self.observed_files = None
+        self.external_change = False
         if self.directory.is_dir() and not self.directory.is_symlink():
             self.pending_index.set()
 
@@ -127,8 +131,37 @@ class LocalMusic:
         finally:
             self.transfer.release()
 
+    def _observe_changes(self, now):
+        if now < self.next_scan or not self.local:
+            return
+        self.next_scan = now + SCAN_INTERVAL
+        if not self.available():
+            return
+        files = {}
+        for root, directories, names in os.walk(self.directory):
+            directories[:] = [name for name in directories if not name.startswith(".")]
+            for name in names:
+                if name.startswith(".") or Path(name).suffix.lower() not in FORMATS:
+                    continue
+                path = os.path.join(root, name)
+                try:
+                    info = os.stat(path, follow_symlinks=False)
+                except OSError:
+                    continue
+                if stat.S_ISREG(info.st_mode):
+                    files[path] = (info.st_ino, info.st_ctime_ns, info.st_size)
+        if self.observed_files is not None:
+            if files != self.observed_files:
+                self.external_change = True
+            elif self.external_change:
+                self.pending_index.set()
+                self.external_change = False
+        self.observed_files = files
+
     def index(self, endpoint):
-        if not self.pending_index.is_set() or time.monotonic() < self.next_index:
+        now = time.monotonic()
+        self._observe_changes(now)
+        if not self.pending_index.is_set() or now < self.next_index:
             return
         self.pending_index.clear()
         try:

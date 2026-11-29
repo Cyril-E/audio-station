@@ -19,7 +19,7 @@ KillMode=mixed
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/var/spool/audio-station-updates -/srv/audio-station/music/audio-station-imports
+ReadWritePaths=/var/spool/audio-station-updates -/var/spool/audio-station-smb -/srv/audio-station/music/audio-station-imports
 ProtectHome=read-only
 PrivateTmp=true
 

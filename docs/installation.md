@@ -58,6 +58,16 @@ Si le dossier musical principal du Pi correspond à un montage NAS, utilisez un 
 
 Dans la file d’attente, utilisez la poignée d’un morceau pour le déplacer sans interrompre le morceau en cours. Au clavier, la poignée permet aussi de déplacer un titre. Le mini-lecteur reste disponible pendant la lecture et la pause.
 
+### Partager le dossier des dépôts sur le réseau
+
+Avec Audio Station 1.7.0 ou une version ultérieure, ouvrez **Réglages → Partage réseau des fichiers déposés**, puis cliquez sur **Activer le partage SMB**. La première activation installe Samba et vérifie l’accès au partage sur le Pi.
+
+Quand le partage est actif, copiez son adresse et son nom d’utilisateur. Cliquez sur **Afficher le mot de passe** pour le copier. Le mot de passe s’affiche une fois. Vous pouvez en générer un nouveau depuis les mêmes réglages.
+
+Sur le Mac, choisissez **Finder → Aller → Se connecter au serveur**, puis saisissez l’adresse affichée, par exemple `smb://nom-du-pi.local/AudioStation`. Sélectionnez **Utilisateur référencé** et utilisez le compte et le mot de passe SMB. Le partage est chiffré et accessible depuis le réseau local. [Connexion SMB depuis le Finder](https://support.apple.com/guide/mac-help/connect-mac-shared-computers-servers-mchlp1140/mac).
+
+Vous pouvez copier des fichiers et des sous-dossiers dans le partage. Audio Station indexe les changements dans **Bibliothèques → Fichiers déposés sur le Pi**. Pour fermer le partage, utilisez **Désactiver le partage SMB** dans les réglages.
+
 ## Bibliothèque NAS
 
 Dans **Réglages → Bibliothèques réseau**, donnez un nom à votre partage et saisissez son adresse, par exemple `smb://nas.local/Musique` ou `nfs://nas.local/export/musique?version=4`. Si SMB exige une connexion, indiquez le nom d’utilisateur et le mot de passe dans **Identifiants SMB**. Préférez un compte NAS en lecture seule. Les données du compte restent dans le dossier de données privé de la station.

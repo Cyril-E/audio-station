@@ -179,12 +179,12 @@ case $(findmnt --noheadings --output FSTYPE --target /srv/audio-station/music) i
             install -d -m 0700 -o "$library_user" -g "$(id -gn "$library_user")" "$imports"
         fi ;;
 esac
-spool=/var/spool/audio-station-updates
-install -d -o root -g root -m 0700 "$spool"
-setfacl -b "$spool"
-setfacl -m "u:${desktop_user:-audio-station}:rwx" "$spool"
-for extension in service path; do
-    unit="audio-station-update.$extension"
+for spool in /var/spool/audio-station-updates /var/spool/audio-station-smb; do
+    install -d -o root -g root -m 0700 "$spool"
+    setfacl -b "$spool"
+    setfacl -m "u:${desktop_user:-audio-station}:rwx" "$spool"
+done
+for unit in audio-station-update.service audio-station-update.path audio-station-smb.service audio-station-smb.path; do
     install -D -m 0644 "$project/deployment/$unit" "/etc/systemd/system/$unit"
 done
 
@@ -216,4 +216,4 @@ else
 fi
 printf '%s\n' "$mode" > "$mode_file"
 systemctl daemon-reload
-systemctl enable --now audio-station-update.path
+systemctl enable --now audio-station-update.path audio-station-smb.path

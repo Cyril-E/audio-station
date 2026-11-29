@@ -417,6 +417,7 @@ class Station:
             "queue": self.queue, "queueLength": int(status.get("playlistlength", 0)), "queueVersion": self.queue_version,
             "indexing": "updating_db" in status or self.local_music.pending_index.is_set(),
             "libraryCount": int(stats.get("songs", 0)), "localUploadAvailable": self.local_music.available(),
+            "libraryRevision": stats.get("db_update"),
             "playerError": redact_storage_message(status.get("error", "")),
         }
 

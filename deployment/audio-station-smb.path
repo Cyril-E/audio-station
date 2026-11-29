@@ -1,0 +1,11 @@
+[Unit]
+Description=Surveiller les demandes de partage de fichiers Audio Station
+
+[Path]
+PathExists=/var/spool/audio-station-smb/request.json
+Unit=audio-station-smb.service
+TriggerLimitIntervalSec=60s
+TriggerLimitBurst=5
+
+[Install]
+WantedBy=multi-user.target

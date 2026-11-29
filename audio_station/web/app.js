@@ -128,6 +128,7 @@ let library = { path: "", query: "", offset: 0, rows: [], directories: [] };
 const importDirectory = "audio-station-imports";
 let localUploadBusy = false;
 let localLibraryRefresh = "";
+let localLibraryRevision = null;
 let importFilesRequest = 0;
 let importFilesOffset = 0;
 let importRemoval = null;
@@ -166,6 +167,9 @@ const updateCheckInterval = 3 * 60 * 1000;
 let backupBusy = false;
 let mcpBusy = false;
 let playerApiRevision = 0;
+let smbRevision = 0;
+let smbBusy = false;
+let smbInfo = null;
 let receiveCode = "";
 let receiveStatus = "idle";
 let receiveOfferId = null;
@@ -233,6 +237,7 @@ function applySession(result) {
     $("#mcp-token").value = "";
     $("#mcp-token-field").hidden = true;
     resetPlayerApi();
+    resetSmbShare();
     $("#player-api-devices").replaceChildren();
     $("#station-peers").replaceChildren();
     shareRevision++;
@@ -256,6 +261,7 @@ function applySession(result) {
     $("#local-file-manager").open = false;
     $("#local-file-results").replaceChildren();
     localLibraryRefresh = "";
+    localLibraryRevision = null;
     podcastVersion++;
     podcastOverviewRequest++;
     podcastOverviewRevision = null;
@@ -828,11 +834,16 @@ function renderLocalUpload() {
   $("#local-upload-unavailable").hidden = !state || state.demo || state.localUploadAvailable;
   $("#local-file-manager").hidden = !state?.localUploadAvailable;
   $("#choose-local-files").disabled = localUploadBusy;
+  if (state?.libraryRevision && state.libraryRevision !== localLibraryRevision) {
+    if (localLibraryRevision && !localLibraryRefresh) localLibraryRefresh = "index";
+    localLibraryRevision = state.libraryRevision;
+  }
   if (localLibraryRefresh && state?.mpdAvailable && !state.indexing) {
     const showImports = localLibraryRefresh === "upload" && !library.query && !library.path;
     localLibraryRefresh = "";
     if (activePage === "library" && !dlnaBrowse.source) {
       loadLibrary(showImports ? { path: importDirectory } : {});
+      if ($("#local-file-manager").open) loadImportFiles();
     }
   }
 }
@@ -1664,6 +1675,60 @@ function resetPlayerApi() {
   displayError("#player-api-error", "");
 }
 
+function resetSmbShare() {
+  smbRevision++;
+  smbBusy = false;
+  smbInfo = null;
+  $("#smb-password").value = "";
+  $("#smb-password-field").hidden = true;
+  displayError("#smb-error", "");
+}
+
+function renderSmbShare() {
+  $("#smb-settings").hidden = !smbInfo?.available;
+  if (!smbInfo?.available) return;
+  const { enabled, status, message, passwordReady, canEnable, share, username } = smbInfo;
+  const working = smbBusy || status === "queued" || status === "working";
+  $("#smb-connection").hidden = !enabled;
+  $("#smb-address").value = `smb://${location.hostname}/${share}`;
+  $("#smb-user").value = username;
+  const enable = $("#smb-enable");
+  enable.textContent = enabled ? "Générer un nouveau mot de passe" : "Activer le partage SMB";
+  enable.disabled = working || !canEnable;
+  const show = $("#smb-show-password");
+  show.hidden = !passwordReady;
+  show.disabled = working;
+  const disable = $("#smb-disable");
+  disable.hidden = !enabled;
+  disable.disabled = working;
+  text("#smb-status", message || (enabled ? "Partage SMB actif." : "Partage SMB désactivé."));
+}
+
+async function configureSmbShare(action) {
+  if (!canUseStation() || smbBusy) return;
+  const revision = smbRevision;
+  smbBusy = true;
+  if (action) displayError("#smb-error", "");
+  renderSmbShare();
+  try {
+    const { password, ...status } = await api("/api/settings/import-share", action ? { action } : undefined);
+    if (revision !== smbRevision) return;
+    smbInfo = status;
+    if (password || action === "disable" || action === "enable") {
+      $("#smb-password").value = password || "";
+      $("#smb-password-field").hidden = !password;
+      if (password) $("#smb-password").select();
+    }
+  } catch (error) {
+    if (action && revision === smbRevision) displayError("#smb-error", error.message);
+  } finally {
+    if (revision === smbRevision) {
+      smbBusy = false;
+      renderSmbShare();
+    }
+  }
+}
+
 async function configurePlayerApi(change) {
   const controls = $("#player-api-controls");
   if (!canUseStation() || controls.disabled) return;
@@ -1738,6 +1803,7 @@ function navigate() {
     requestDlna();
     configureMcp();
     configurePlayerApi();
+    configureSmbShare();
     refreshShareStatus();
     $("#backup-settings").hidden = $("#station-discovery-settings").hidden = Boolean(session?.demo);
     if (updatesLink) $("#update-heading").focus();
@@ -1745,6 +1811,7 @@ function navigate() {
     $("#mcp-token").value = "";
     $("#mcp-token-field").hidden = true;
     resetPlayerApi();
+    resetSmbShare();
   }
 }
 
@@ -2004,6 +2071,9 @@ $("#station-share-dialog").addEventListener("close", () => {
 });
 $("#mcp-rotate").addEventListener("click", () => configureMcp("rotate"));
 $("#mcp-disable").addEventListener("click", () => configureMcp("disable"));
+$("#smb-enable").addEventListener("click", () => configureSmbShare("enable"));
+$("#smb-show-password").addEventListener("click", () => configureSmbShare("password"));
+$("#smb-disable").addEventListener("click", () => configureSmbShare("disable"));
 $("#player-api-form").addEventListener("submit", (event) => {
   event.preventDefault();
   configurePlayerApi({ action: "create", name: event.currentTarget.elements.name.value });
@@ -2065,6 +2135,9 @@ setInterval(() => {
   }
 }, 3000);
 setInterval(refreshShareStatus, 3000);
+setInterval(() => {
+  if (activePage === "settings" && ["queued", "working"].includes(smbInfo?.status)) configureSmbShare();
+}, 3000);
 setInterval(() => {
   if (canUseStation() && activePage === "settings" && networkLibraries.some((item) =>
     ["pending", "removing"].includes(item.status))) requestNetwork();

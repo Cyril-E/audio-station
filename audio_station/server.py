@@ -27,6 +27,7 @@ from .mpd import MpdError
 from .nas import NetworkLibraryError, redact_storage_message
 from .player_api import PLAYER_API_PATH, PlayerApi
 from .sharing import MAX_OFFER_SIZE, OFFER_PATH, SettingsSharing
+from .smb_share import ShareError, share_action, share_status
 from .station import QUEUE_LIMIT, QUEUE_PAGE, Station, StationError, flag, integer, read_json, save_json, station_name
 from .updates import UpdateError, current_version, request_update, update_status
 
@@ -284,6 +285,9 @@ class Request(BaseHTTPRequestHandler):
             self._json(self.server.mcp.status())
         elif parsed.path == "/api/settings/player-api":
             self._json(self.server.player_api.credentials())
+        elif parsed.path == "/api/settings/import-share":
+            self._json(share_status(demo=self.server.demo,
+                                    local_upload=not self.server.demo and station.local_music.available()))
         elif parsed.path == "/api/stations":
             self._json(self.server.discovery.scan())
         elif parsed.path == "/api/settings/share":
@@ -493,6 +497,10 @@ class Request(BaseHTTPRequestHandler):
         elif self.path == "/api/settings/player-api":
             self._json(self.server.player_api.configure(data))
             return
+        elif self.path == "/api/settings/import-share":
+            self._json(share_action(data, demo=self.server.demo,
+                                    local_upload=not self.server.demo and station.local_music.available()))
+            return
         elif self.path == "/api/external":
             station.external_action(data)
         elif self.path == "/api/bluetooth":
@@ -569,7 +577,7 @@ class Request(BaseHTTPRequestHandler):
         except AuthError as error:
             headers = {"Retry-After": "60"} if error.status == 429 else None
             self._json({"error": str(error), "code": error.code}, error.status, headers)
-        except UpdateError as error:
+        except (UpdateError, ShareError) as error:
             self._json({"error": str(error)}, 409)
         except (StationError, LocalMusicError) as error:
             self._json({"error": str(error)}, error.status)
