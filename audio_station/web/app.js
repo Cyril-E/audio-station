@@ -162,6 +162,7 @@ let lastUpdateCheck = -Infinity;
 const updateCheckInterval = 3 * 60 * 1000;
 let backupBusy = false;
 let mcpBusy = false;
+let playerApiRevision = 0;
 let receiveCode = "";
 let receiveStatus = "idle";
 let receiveOfferId = null;
@@ -228,6 +229,8 @@ function applySession(result) {
     queuePageAttempt = null;
     $("#mcp-token").value = "";
     $("#mcp-token-field").hidden = true;
+    resetPlayerApi();
+    $("#player-api-devices").replaceChildren();
     $("#station-peers").replaceChildren();
     shareRevision++;
     renderShareStatus({ status: "idle", available: false });
@@ -1579,6 +1582,55 @@ async function configureMcp(action) {
   }
 }
 
+function resetPlayerApi() {
+  playerApiRevision++;
+  $("#player-api-controls").disabled = false;
+  $("#player-api-token").value = "";
+  $("#player-api-token-field").hidden = true;
+  displayError("#player-api-feedback", "");
+  displayError("#player-api-error", "");
+}
+
+async function configurePlayerApi(change) {
+  const controls = $("#player-api-controls");
+  if (!canUseStation() || controls.disabled) return;
+  const revision = playerApiRevision;
+  controls.disabled = true;
+  displayError("#player-api-error", "");
+  try {
+    const result = await api("/api/settings/player-api", change);
+    if (revision !== playerApiRevision) return;
+    $("#player-api-settings").hidden = !result.available;
+    $("#player-api-address").value = `${location.origin}/api/v1/player`;
+    $("#player-api-devices").replaceChildren(...result.devices.map(({id, name}) => {
+      const row = document.createElement("li");
+      const label = document.createElement("strong");
+      label.textContent = name;
+      const revoke = document.createElement("button");
+      revoke.type = "button";
+      revoke.className = "button secondary";
+      revoke.textContent = "Révoquer";
+      revoke.setAttribute("aria-label", `Révoquer le jeton de ${name}`);
+      revoke.addEventListener("click", () => configurePlayerApi({ action: "revoke", id }));
+      row.append(label, revoke);
+      return row;
+    }));
+    const token = $("#player-api-token");
+    token.value = result.token || "";
+    $("#player-api-token-field").hidden = !result.token;
+    if (result.token) {
+      $("#player-api-form").reset();
+      displayError("#player-api-feedback", "Jeton créé. Copiez-le avant de quitter les réglages.");
+    } else if (change) {
+      displayError("#player-api-feedback", "Jeton révoqué.");
+    }
+  } catch (error) {
+    if (revision === playerApiRevision && change) displayError("#player-api-error", error.message);
+  } finally {
+    if (revision === playerApiRevision) controls.disabled = false;
+  }
+}
+
 function navigate() {
   const hash = location.hash.slice(1) || "overview";
   if (hash === "main") return;
@@ -1612,12 +1664,14 @@ function navigate() {
     requestNetwork();
     requestDlna();
     configureMcp();
+    configurePlayerApi();
     refreshShareStatus();
     $("#backup-settings").hidden = $("#station-discovery-settings").hidden = Boolean(session?.demo);
     if (updatesLink) $("#update-heading").focus();
   } else {
     $("#mcp-token").value = "";
     $("#mcp-token-field").hidden = true;
+    resetPlayerApi();
   }
 }
 
@@ -1864,6 +1918,10 @@ $("#station-share-dialog").addEventListener("close", () => {
 });
 $("#mcp-rotate").addEventListener("click", () => configureMcp("rotate"));
 $("#mcp-disable").addEventListener("click", () => configureMcp("disable"));
+$("#player-api-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  configurePlayerApi({ action: "create", name: event.currentTarget.elements.name.value });
+});
 $("#settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const fields = event.currentTarget.elements;

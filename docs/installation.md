@@ -92,7 +92,7 @@ Dans **Podcasts**, ouvrez une émission ou son flux RSS, puis choisissez **Ajout
 
 Dans **Réglages → Apparence**, choisissez le mode clair, sombre ou celui du système et une palette. **Maison** reprend les couleurs des tableaux de bord Maison et s’applique par défaut. Le choix est conservé dans le navigateur utilisé.
 
-Dans **Réglages → Sauvegarde des réglages**, téléchargez le fichier JSON ou restaurez une sauvegarde. Le fichier contient l’identité, la sortie audio, les bibliothèques et l’apparence. La restauration ajoute les bibliothèques sauvegardées et conserve les autres. Elle conserve les identifiants SMB déjà enregistrés pour une adresse et demande de les ressaisir si le partage protégé n’existe pas sur le Pi. Les identifiants, sessions, jetons MCP, fichiers audio, favoris de podcasts et états de lecture restent sur la station.
+Dans **Réglages → Sauvegarde des réglages**, téléchargez le fichier JSON ou restaurez une sauvegarde. Le fichier contient l’identité, la sortie audio, les bibliothèques et l’apparence. La restauration ajoute les bibliothèques sauvegardées et conserve les autres. Elle conserve les identifiants SMB déjà enregistrés pour une adresse et demande de les ressaisir si le partage protégé n’existe pas sur le Pi. Les identifiants, sessions, jetons MCP et API, fichiers audio, favoris de podcasts et états de lecture restent sur la station.
 
 Dans **Réglages → Stations sur le réseau**, lancez la détection des autres Audio Station. Les stations doivent partager un réseau où les annonces mDNS sont transmises.
 
@@ -119,6 +119,10 @@ ssh -N -L 18080:127.0.0.1:8080 votre_compte@nom-du-pi.local
 ```
 
 Connectez l’agent à la station de la pièce voulue, puis demandez par exemple « Lance l’album *Arrival* d’ABBA dans la salle de bain ». Le serveur identifie la pièce, cherche des titres et albums dans la bibliothèque locale et les sources réseau, puis pilote la lecture. Pour un serveur DLNA dépourvu de fonction de recherche, Audio Station parcourt un nombre limité de dossiers. [Transport Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http).
+
+## Connecter un périphérique externe
+
+Depuis Audio Station 1.6.0, ouvrez **Réglages → API de lecture** pour créer un jeton par appareil. Votre périphérique peut lire l’état de la station et piloter son lecteur avec des requêtes HTTP. [Adresses, commandes et exemples](api.md).
 
 ## Services web
 

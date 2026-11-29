@@ -348,7 +348,11 @@ input[type="text"], input[type="url"], select { border: 1px solid var(--input-li
 #station-share-dialog .share-options p { margin: 0 0 10px; }
 #station-share-dialog .share-options label { margin: 0; }
 #station-share-dialog .share-options label + label { margin-top: 9px; }
-#mcp-address, #mcp-token { width: 100%; }
+#mcp-address, #mcp-token, #player-api-address, #player-api-token { width: 100%; }
+#player-api-controls { display: grid; gap: 13px; min-width: 0; border: 0; margin: 0; padding: 0; }
+.player-api-devices { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.player-api-devices:empty { display: none; }
+.player-api-devices li { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; align-items: center; padding-top: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .local-upload { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 13px; margin-top: 14px; border: 1px dashed var(--line); border-radius: 10px; }
 .local-upload.is-over { border-color: var(--green); background: var(--mint); }
 .local-upload strong { display: block; font-size: .9rem; margin-bottom: 3px; }

@@ -28,6 +28,8 @@ Le compte initial est `station`. Le mot de passe de démarrage est généré pou
 
 Le serveur MCP permet à un agent IA du réseau local de rechercher des morceaux, de lancer un album et de piloter la lecture. [Connexion d’un agent MCP](docs/installation.md#pilotage-par-un-agent-ia).
 
+L’API HTTP permet à une télécommande, à un système domotique ou à un logiciel de consulter le titre en cours et de piloter le lecteur. [API de lecture et exemples](docs/api.md).
+
 Les stations détectées sur le réseau peuvent recevoir les réglages d’une autre Audio Station à l’aide d’un code temporaire. [Partage des réglages](docs/installation.md#partager-les-réglages-entre-stations).
 
 ## Aperçu sur le Mac

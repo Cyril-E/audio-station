@@ -393,6 +393,21 @@
         </div>
         <label id="mcp-token-field" hidden><span class="stack-label">Nouveau jeton à copier maintenant</span><input type="text" id="mcp-token" readonly autocomplete="off" spellcheck="false"></label>
       </section>
+      <section class="panel work-panel detail-panel" id="player-api-settings" hidden>
+        <h2>API de lecture</h2>
+        <p class="settings-hint">Connectez une télécommande, un logiciel domotique ou un écran externe avec un jeton par appareil. <a class="text-button" href="https://github.com/Cyril-E/audio-station/blob/main/docs/api.md" target="_blank" rel="noopener">Documentation de l’API</a></p>
+        <fieldset id="player-api-controls" aria-label="Accès des appareils">
+          <label><span class="stack-label">Adresse de l’API</span><input type="text" id="player-api-address" readonly></label>
+          <form id="player-api-form" class="fields">
+            <label><span class="stack-label">Nom du périphérique</span><input type="text" name="name" maxlength="80" autocomplete="off" required></label>
+            <button class="button secondary" type="submit">Créer un jeton d’API</button>
+          </form>
+          <label id="player-api-token-field" hidden><span class="stack-label">Jeton à copier maintenant</span><input type="text" id="player-api-token" readonly autocomplete="off" spellcheck="false"></label>
+          <p id="player-api-feedback" class="settings-hint" role="status" hidden></p>
+          <p id="player-api-error" class="inline-error" role="alert" hidden></p>
+          <ul id="player-api-devices" class="player-api-devices" aria-label="Périphériques autorisés"></ul>
+        </fieldset>
+      </section>
       <section class="panel work-panel" id="account-settings" hidden>
         <h2>Compte</h2>
         <label class="check-row"><input type="checkbox" id="remember-session"><span><strong>Rester connecté sur cet appareil</strong><small>Conserve la session pendant un an sur ce navigateur, même après un redémarrage du Pi.</small></span></label>

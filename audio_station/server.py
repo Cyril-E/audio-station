@@ -25,6 +25,7 @@ from .mcp import Mcp, dlna_entry
 from .local_music import LocalMusicError
 from .mpd import MpdError
 from .nas import NetworkLibraryError, redact_storage_message
+from .player_api import PLAYER_API_PATH, PlayerApi
 from .sharing import MAX_OFFER_SIZE, OFFER_PATH, SettingsSharing
 from .station import QUEUE_LIMIT, QUEUE_PAGE, Station, StationError, flag, integer, read_json, save_json, station_name
 from .updates import UpdateError, current_version, request_update, update_status
@@ -68,6 +69,7 @@ class Server(ThreadingHTTPServer):
         self.sharing = (SettingsSharing(station, self.dlna, self.discovery)
                         if not self.demo and find_spec("cryptography") else None)
         self.mcp = Mcp(station, self.dlna, self.state_dir, self.version)
+        self.player_api = PlayerApi(station, self.state_dir, self.version)
         self.podcast_library = podcasts.PodcastLibrary(self.state_dir, read_json, save_json)
         self.radios = radios.Radios(self.state_dir)
         self._podcast_track = None
@@ -256,6 +258,9 @@ class Request(BaseHTTPRequestHandler):
         if parsed.path == "/mcp":
             self._mcp()
             return
+        if parsed.path == PLAYER_API_PATH or parsed.path.startswith(f"{PLAYER_API_PATH}/"):
+            self._player_api(parsed)
+            return
         if not parsed.path.startswith("/api/"):
             self._static(parsed.path)
             return
@@ -280,6 +285,8 @@ class Request(BaseHTTPRequestHandler):
             self._json(update_status(self.server.state_dir, demo=self.server.demo))
         elif parsed.path == "/api/mcp":
             self._json(self.server.mcp.status())
+        elif parsed.path == "/api/settings/player-api":
+            self._json(self.server.player_api.credentials())
         elif parsed.path == "/api/stations":
             self._json(self.server.discovery.scan())
         elif parsed.path == "/api/settings/share":
@@ -323,6 +330,46 @@ class Request(BaseHTTPRequestHandler):
                 self._json({"error": "Pochette indisponible."}, 404)
         else:
             self._json({"error": "Adresse inconnue."}, 404)
+
+    def _player_api(self, parsed):
+        if not local_address(self.client_address[0]):
+            raise StationError("L’API de lecture est réservée au réseau local.", 403)
+        player = self.server.player_api
+        if not player.authorized(self.headers.get("Authorization")):
+            self._json({"error": "Jeton de l’API de lecture requis."}, 401,
+                       {"WWW-Authenticate": 'Bearer realm="Audio Station Player"'})
+            return
+        route = parsed.path.removeprefix(PLAYER_API_PATH)
+        if route not in ("", "/queue", "/commands"):
+            raise StationError("Adresse inconnue.", 404)
+        methods = ("POST",) if route == "/commands" else ("GET", "HEAD")
+        if self.command not in methods:
+            self._json({"error": "Méthode non disponible pour cette adresse."}, 405, {"Allow": ", ".join(methods)})
+            return
+        if route == "":
+            self._json(player.status())
+            return
+        if route == "/queue":
+            query = parse_qs(parsed.query, keep_blank_values=True, max_num_fields=2)
+            if any(key not in ("offset", "count") or len(values) != 1 or not values[0].isdecimal()
+                   for key, values in query.items()):
+                raise StationError("Paramètres de pagination invalides.")
+            offset = integer(int(query.get("offset", ["0"])[0]), 0, QUEUE_LIMIT)
+            count = integer(int(query.get("count", ["50"])[0]), 1, QUEUE_PAGE)
+            self._json(player.queue(offset, count))
+            return
+        if self.headers.get_content_type() != "application/json":
+            raise StationError("Envoyez une commande JSON.", 415)
+        length = int(self.headers.get("Content-Length", 0))
+        if not 0 < length <= 4096:
+            raise StationError("Commande vide ou trop volumineuse.", 413)
+        try:
+            data = json.loads(self.rfile.read(length))
+        except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
+            raise StationError("Commande JSON invalide.") from error
+        if not isinstance(data, dict):
+            raise StationError("Commande JSON invalide.")
+        self._json(player.command(data))
 
     def _mcp(self):
         if self.headers.get("Origin") is not None or not local_address(self.client_address[0]):
@@ -379,6 +426,10 @@ class Request(BaseHTTPRequestHandler):
         if self.path == OFFER_PATH:
             self._settings_offer()
             return
+        parsed = urlsplit(self.path)
+        if parsed.path == PLAYER_API_PATH or parsed.path.startswith(f"{PLAYER_API_PATH}/"):
+            self._player_api(parsed)
+            return
         origin = self.headers.get("Origin")
         host = self.headers.get("Host", "").lower()
         if (self.headers.get("X-Audio-Station") != "1"
@@ -389,7 +440,6 @@ class Request(BaseHTTPRequestHandler):
         auth_action = self.path in ("/api/auth/login", "/api/auth/password", "/api/auth/remember", "/api/auth/logout")
         if not auth_action:
             self._authorize()
-        parsed = urlsplit(self.path)
         if parsed.path == "/api/library/upload":
             self._upload_music(parsed)
             return
@@ -431,6 +481,9 @@ class Request(BaseHTTPRequestHandler):
             return
         elif self.path == "/api/mcp":
             self._json(self.server.mcp.configure(data.get("action")))
+            return
+        elif self.path == "/api/settings/player-api":
+            self._json(self.server.player_api.configure(data))
             return
         elif self.path == "/api/external":
             station.external_action(data)
