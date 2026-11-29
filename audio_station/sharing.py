@@ -16,6 +16,7 @@ import time
 from . import backups
 from .discovery import local_address
 from .station import StationError, flag, station_name
+from .updates import UpdateError, _version
 
 
 OFFER_PATH = "/api/station-share/offer"
@@ -26,7 +27,7 @@ CONTEXT = b"audio-station/settings-share/v1\0"
 IDENTIFIER = re.compile(r"[0-9a-f]{32}")
 CODE = re.compile(r"[0-9a-fA-F]{32}")
 MODES = ("system", "light", "dark")
-PALETTES = ("forest", "ocean", "plum", "sunset")
+PALETTES = ("maison", "forest", "ocean", "plum", "sunset")
 
 
 def _crypto():
@@ -175,7 +176,7 @@ class SettingsSharing:
         port = station["port"]
         if not local_address(address) or type(port) is not int or not 1 <= port <= 65535:
             raise StationError("L’adresse de la station détectée est invalide.", 409)
-        return str(address), port
+        return str(address), port, station.get("version")
 
     def _send(self, data):
         secret = _invitation_secret(data.get("code"))
@@ -184,7 +185,14 @@ class SettingsSharing:
         appearance = _appearance(data.get("appearance"))
         encryptor, _ = _crypto()
         target = data.get("target")
-        address, port = self._target(target)
+        address, port, version = self._target(target)
+        if appearance and appearance["palette"] == "maison":
+            try:
+                supports_maison = _version(version) >= (1, 5, 1)
+            except UpdateError:
+                supports_maison = False
+            if not supports_maison:
+                appearance = None
         backup = backups.create(self.station, self.dlna)
         source_name = backup["station"]["name"]
         if not include_identity:
@@ -202,7 +210,10 @@ class SettingsSharing:
         ciphertext = encryptor(_key(secret)).encrypt(nonce, payload, _associated_data(target))
         body = _encode({"target": target, "packet": b64encode(nonce + ciphertext).decode("ascii")})
         expected = _receipt(secret, target, nonce, ciphertext)
-        return self._post_offer(address, port, body, expected)
+        result = self._post_offer(address, port, body, expected)
+        if appearance is None and data.get("appearance") is not None:
+            result["warning"] = "La palette Maison nécessite la version 1.5.1 ou ultérieure sur la station destinataire."
+        return result
 
     @staticmethod
     def _post_offer(address, port, body, expected):

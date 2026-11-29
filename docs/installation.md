@@ -90,7 +90,7 @@ Dans **Podcasts**, ouvrez une émission ou son flux RSS, puis choisissez **Ajout
 
 ## Apparence et sauvegarde
 
-Dans **Réglages → Apparence**, choisissez le mode clair, sombre ou celui du système et une palette. Le choix est conservé dans le navigateur utilisé.
+Dans **Réglages → Apparence**, choisissez le mode clair, sombre ou celui du système et une palette. **Maison** reprend les couleurs des tableaux de bord Maison et s’applique par défaut. Le choix est conservé dans le navigateur utilisé.
 
 Dans **Réglages → Sauvegarde des réglages**, téléchargez le fichier JSON ou restaurez une sauvegarde. Le fichier contient l’identité, la sortie audio, les bibliothèques et l’apparence. La restauration ajoute les bibliothèques sauvegardées et conserve les autres. Elle conserve les identifiants SMB déjà enregistrés pour une adresse et demande de les ressaisir si le partage protégé n’existe pas sur le Pi. Les identifiants, sessions, jetons MCP, fichiers audio, favoris de podcasts et états de lecture restent sur la station.
 
@@ -126,7 +126,7 @@ En mode Desktop, **Services → Ouvrir sur le Pi** lance le site officiel dans C
 
 ## Mettre à jour
 
-La version est affichée dans l’interface. Ouvrez **Réglages → Mises à jour**, vérifiez la dernière version stable, puis lancez l’installation quand le bouton est disponible. La station redémarre pour charger la nouvelle version. Les réglages et données sont conservés.
+La version est affichée dans le cadre de la station en bas de la barre latérale. Quand une mise à jour est disponible, cliquez sur son indication pour ouvrir **Mises à jour** dans les réglages. Vous pouvez aussi y vérifier la dernière version stable et lancer son installation. La station redémarre pour charger la nouvelle version. Les réglages et données sont conservés.
 
 Vous pouvez aussi relancer la commande d’installation GitHub avec le mode correspondant à l’installation. [Versions publiées](https://github.com/Cyril-E/audio-station/releases).
 

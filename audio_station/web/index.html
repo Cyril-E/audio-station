@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-palette="maison">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#16372d">
+  <meta name="theme-color" content="#251914">
   <title>Audio Station</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
@@ -60,20 +60,21 @@
       </section>
       <div class="room">
         <span class="room-icon" data-icon="speaker"></span>
-        <span class="room-text"><strong id="room-name">Audio Station</strong><small><i id="room-dot"></i><span id="room-status">Connexion…</span></small></span>
+        <div class="room-text">
+          <strong id="room-name">Audio Station</strong>
+          <small><i id="room-dot" aria-hidden="true"></i><span id="room-status">Connexion…</span></small>
+          <span class="version-label" id="app-version" hidden></span>
+        </div>
+        <a class="room-update" href="#updates" id="room-update" hidden>
+          <span data-icon="refresh" aria-hidden="true"></span><span id="room-update-label"></span>
+        </a>
       </div>
     </div>
   </aside>
   <main class="main" id="main" tabindex="-1" data-session-only hidden>
     <header class="page-header">
-      <div>
-        <h1 id="page-title">À l’écoute</h1>
-        <p id="page-subtitle">Pilotez la musique de votre pièce.</p>
-      </div>
-      <div class="page-status">
-        <span id="connection" class="connection"><i></i><span>Connexion…</span></span>
-        <span id="app-version" class="version-label" hidden></span>
-      </div>
+      <h1 id="page-title">À l’écoute</h1>
+      <p id="page-subtitle">Pilotez la musique de votre pièce.</p>
     </header>
 
     <div id="overview" class="dashboard" data-page>
@@ -278,7 +279,8 @@
           </select></label>
           <fieldset class="palette-options">
             <legend class="stack-label">Palette de couleurs</legend>
-            <label class="palette-choice"><input type="radio" name="palette" value="forest" checked><span>Forêt</span></label>
+            <label class="palette-choice"><input type="radio" name="palette" value="maison" checked><span>Maison</span></label>
+            <label class="palette-choice"><input type="radio" name="palette" value="forest"><span>Forêt</span></label>
             <label class="palette-choice"><input type="radio" name="palette" value="ocean"><span>Océan</span></label>
             <label class="palette-choice"><input type="radio" name="palette" value="plum"><span>Prune</span></label>
             <label class="palette-choice"><input type="radio" name="palette" value="sunset"><span>Terracotta</span></label>
@@ -326,8 +328,8 @@
         <p class="settings-hint" id="dlna-discovery-status" role="status"></p>
         <div class="results" id="discovered-dlna"></div>
       </section>
-      <section class="panel work-panel detail-panel">
-        <h2>Mises à jour</h2>
+      <section class="panel work-panel detail-panel" id="updates" aria-labelledby="update-heading">
+        <h2 id="update-heading" tabindex="-1">Mises à jour</h2>
         <dl><div><dt>Version installée</dt><dd id="installed-version">—</dd></div><div><dt>Dernière version GitHub</dt><dd id="latest-version">—</dd></div></dl>
         <p class="settings-hint" id="update-status" role="status"></p>
         <div class="settings-actions">

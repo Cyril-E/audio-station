@@ -50,7 +50,7 @@ const timeText = (seconds) => {
 const isRemoteSource = (source) => ["airplay", "web", "bluetooth"].includes(source);
 const appearanceKey = "audio-station-appearance";
 const appearanceModes = ["system", "light", "dark"];
-const appearancePalettes = ["forest", "ocean", "plum", "sunset"];
+const appearancePalettes = ["maison", "forest", "ocean", "plum", "sunset"];
 const systemAppearance = window.matchMedia?.("(prefers-color-scheme: dark)");
 
 function validateAppearance(value) {
@@ -64,7 +64,7 @@ function loadAppearance() {
   } catch {
     // The system preference also works when browser storage is unavailable.
   }
-  return { mode: "system", palette: "forest" };
+  return { mode: "system", palette: "maison" };
 }
 
 let appearance = loadAppearance();
@@ -157,6 +157,9 @@ let outputInfo = null;
 let outputBusy = false;
 let releaseInfo = null;
 let updateBusy = false;
+let updateRequest = 0;
+let lastUpdateCheck = -Infinity;
+const updateCheckInterval = 3 * 60 * 1000;
 let backupBusy = false;
 let mcpBusy = false;
 let receiveCode = "";
@@ -234,6 +237,11 @@ function applySession(result) {
     $("#mini-player").hidden = true;
     settingsDirty = false;
     outputInfo = releaseInfo = null;
+    updateRequest++;
+    updateBusy = false;
+    lastUpdateCheck = -Infinity;
+    text("#update-status", "");
+    renderUpdate();
     networkLibraries = dlnaLibraries = discoveredDlna = [];
     libraryVersion++;
     library = { path: "", query: "", offset: 0, rows: [], directories: [] };
@@ -260,6 +268,7 @@ function applySession(result) {
     activePage = "";
     navigate();
     refresh();
+    if (!result.demo && activePage !== "settings") inspectUpdate();
   }
 }
 
@@ -350,36 +359,53 @@ function updateInProgress() {
 }
 
 function renderUpdate() {
-  text("#installed-version", releaseInfo?.version || state?.version || "—");
-  text("#latest-version", releaseInfo?.latest || "—");
+  const version = state?.version || releaseInfo?.version;
+  const latest = releaseInfo?.latest;
+  const updating = updateInProgress();
+  const available = Boolean(releaseInfo?.available && latest && latest !== version);
+  const versionLabel = $("#app-version");
+  versionLabel.textContent = version ? `v${version}` : "";
+  versionLabel.hidden = !version;
+  const updateLink = $("#room-update");
+  const notice = updating ? "Mise à jour en cours" : available ? `v${latest} disponible` : "";
+  text("#room-update-label", notice);
+  updateLink.setAttribute("aria-label", available && !updating ? `Mise à jour ${notice}` : notice);
+  updateLink.hidden = !notice;
+
+  text("#installed-version", version || "—");
+  text("#latest-version", latest || "—");
   const button = $("#install-update");
-  button.hidden = !releaseInfo?.available || !releaseInfo.canInstall;
-  button.disabled = updateBusy || updateInProgress();
-  button.textContent = releaseInfo?.latest ? `Installer v${releaseInfo.latest}` : "Installer la mise à jour";
-  $("#check-update").disabled = updateBusy || updateInProgress();
+  button.hidden = !available || !releaseInfo.canInstall;
+  button.disabled = updateBusy || updating;
+  button.textContent = latest ? `Installer v${latest}` : "Installer la mise à jour";
+  $("#check-update").disabled = updateBusy || updating;
 }
 
 async function inspectUpdate(install = false) {
-  if (updateBusy) return;
+  if (updateBusy || !canUseStation()) return;
+  const request = ++updateRequest;
   updateBusy = true;
   renderUpdate();
   if (!updateInProgress()) text("#update-status", install ? "Demande d’installation…" : "Vérification sur GitHub…");
   try {
-    releaseInfo = await api("/api/update", install ? { version: releaseInfo.latest } : undefined);
+    const result = await api("/api/update", install ? { version: releaseInfo.latest } : undefined);
+    if (request !== updateRequest) return;
+    releaseInfo = result;
     text("#update-status", releaseInfo.message ||
       (releaseInfo.available ? "Une mise à jour est disponible." : "La station est à jour."));
   } catch (error) {
-    if (!updateInProgress()) text("#update-status", error.message);
+    if (request === updateRequest && !updateInProgress()) text("#update-status", error.message);
   } finally {
-    updateBusy = false;
-    renderUpdate();
+    if (request === updateRequest) {
+      updateBusy = false;
+      lastUpdateCheck = performance.now();
+      renderUpdate();
+    }
   }
 }
 
 function setConnection(available) {
-  $("#connection").classList.toggle("live", available);
   $("#room-dot").classList.toggle("on", available);
-  text("#connection span", available ? (state?.demo ? "Mode démo" : "En ligne") : "Hors connexion");
   text("#room-status", available ? (state?.demo ? "Aperçu local" : "Station en ligne") : "Station indisponible");
 }
 
@@ -649,8 +675,6 @@ function renderBluetooth() {
 function render() {
   setConnection(true);
   text("#room-name", state.name);
-  text("#app-version", state.version ? `v${state.version}` : "");
-  $("#app-version").hidden = !state.version;
   renderUpdate();
   const bluetooth = state.bluetooth?.active;
   const airplayName = state.airplayName ?? state.name;
@@ -1520,7 +1544,8 @@ async function sendSettings(form) {
     });
     if (canUseStation() && result.sent) {
       $("#station-share-dialog").close();
-      displayError("#station-share-sent", `Réglages envoyés à « ${destination.name} ». En attente d’acceptation.`);
+      const confirmation = `Réglages envoyés à « ${destination.name} ». En attente d’acceptation.`;
+      displayError("#station-share-sent", result.warning ? `${confirmation} ${result.warning}` : confirmation);
     }
   } catch (error) {
     if (canUseStation()) displayError("#share-send-error", error.message);
@@ -1557,8 +1582,12 @@ async function configureMcp(action) {
 function navigate() {
   const hash = location.hash.slice(1) || "overview";
   if (hash === "main") return;
-  const page = Object.hasOwn(pages, hash) ? hash : "overview";
-  if (activePage === page) return;
+  const updatesLink = hash === "updates";
+  const page = updatesLink ? "settings" : Object.hasOwn(pages, hash) ? hash : "overview";
+  if (activePage === page) {
+    if (updatesLink) $("#update-heading").focus();
+    return;
+  }
   activePage = page;
   $$("[data-page]").forEach((node) => { node.hidden = node.id !== page; });
   $$("[data-route]").forEach((node) => {
@@ -1585,6 +1614,7 @@ function navigate() {
     configureMcp();
     refreshShareStatus();
     $("#backup-settings").hidden = $("#station-discovery-settings").hidden = Boolean(session?.demo);
+    if (updatesLink) $("#update-heading").focus();
   } else {
     $("#mcp-token").value = "";
     $("#mcp-token-field").hidden = true;
@@ -1885,7 +1915,11 @@ renderAppearance();
 buildServices();
 checkSession();
 setInterval(refresh, 1800);
-setInterval(() => { if (canUseStation() && updateInProgress()) inspectUpdate(); }, 3000);
+setInterval(() => {
+  if (canUseStation() && (updateInProgress() || !session.demo && performance.now() - lastUpdateCheck >= updateCheckInterval)) {
+    inspectUpdate();
+  }
+}, 3000);
 setInterval(refreshShareStatus, 3000);
 setInterval(() => {
   if (canUseStation() && activePage === "settings" && networkLibraries.some((item) =>
