@@ -134,11 +134,13 @@
           <div><h2 id="queue-title">File d’attente</h2><p id="queue-count">Aucun titre</p></div>
           <button id="clear-queue" class="icon-button" data-dialog="clear" title="Vider la file" aria-label="Vider la file" disabled><span data-icon="trash"></span></button>
         </div>
+        <p class="queue-reorder-hint" id="queue-reorder-hint" hidden>Glissez un titre par sa poignée ou utilisez les flèches du clavier.</p>
         <ol class="queue" id="queue"></ol>
         <div id="queue-empty" class="empty-queue">
           <span data-icon="queue"></span><p>Votre file est vide.</p><a href="#library" class="text-button">Ouvrir la bibliothèque <span data-icon="arrow"></span></a>
         </div>
         <p class="queue-note" id="queue-note" hidden></p>
+        <button id="queue-more" class="button secondary more" type="button" hidden>Afficher la suite</button>
         <div class="volume">
           <div><label for="volume">Volume du lecteur</label><output id="volume-value" for="volume">–</output></div>
           <div class="volume-control"><span data-icon="volume"></span><input type="range" id="volume" class="range" min="0" max="100" value="0" disabled></div>
@@ -149,7 +151,7 @@
 
     <section id="library" class="panel work-panel" data-page hidden aria-label="Bibliothèques">
       <label class="source-picker" for="library-source"><span class="stack-label">Bibliothèque</span>
-        <select id="library-source"><option value="">Dossiers et partages NAS</option></select>
+        <select id="library-source"><option value="">Musique du Pi et partages NAS</option></select>
       </label>
       <div id="mpd-library">
         <div class="tools">
@@ -157,7 +159,21 @@
             <label class="field search-field"><span data-icon="search"></span><input name="query" type="search" aria-label="Chercher dans la bibliothèque" placeholder="Titre, artiste ou album" maxlength="120"></label>
             <button class="button secondary" type="submit">Rechercher</button>
           </form>
-          <button class="button secondary" data-command="update"><span data-icon="refresh"></span><span id="scan-label">Indexer le NAS</span></button>
+          <button class="button secondary" data-command="update"><span data-icon="refresh"></span><span id="scan-label">Indexer la bibliothèque</span></button>
+        </div>
+        <div id="local-upload" class="local-upload" hidden>
+          <div>
+            <strong>Déposer des morceaux sur le Pi</strong>
+            <p>Glissez des fichiers audio ici. 512 Mio par fichier.</p>
+          </div>
+          <button type="button" class="button secondary" id="choose-local-files"><span data-icon="plus"></span>Choisir des fichiers</button>
+          <input type="file" id="local-files" accept=".aac,.aif,.aiff,.alac,.ape,.dff,.dsf,.flac,.m4a,.mp3,.oga,.ogg,.opus,.tta,.wav,.wma,.wv" multiple hidden>
+        </div>
+        <p class="local-upload-note" id="local-upload-unavailable" hidden>Le dossier de dépôt sur le Pi est indisponible.</p>
+        <div class="local-upload-result" id="local-upload-result" hidden>
+          <progress id="local-upload-progress" aria-label="Progression du dépôt" hidden></progress>
+          <p id="local-upload-status" role="status"></p>
+          <ul id="local-upload-errors" hidden></ul>
         </div>
         <nav class="breadcrumbs" id="library-path" aria-label="Dossier actuel"></nav>
         <div id="library-results" class="results"></div>
@@ -176,6 +192,10 @@
     </section>
 
     <section id="podcasts" class="panel work-panel" data-page hidden aria-label="Podcasts">
+      <section class="podcast-favorites" aria-labelledby="podcast-favorites-title">
+        <h2 id="podcast-favorites-title">Favoris</h2>
+        <div id="podcast-favorite-list"></div>
+      </section>
       <div class="tools">
         <form id="podcast-search" class="search-form">
           <label class="field search-field"><span data-icon="search"></span><input name="query" type="search" aria-label="Chercher dans Apple Podcasts" placeholder="Chercher dans Apple Podcasts" required minlength="2" maxlength="120"></label>
@@ -213,6 +233,23 @@
         <label class="check-row"><input type="checkbox" name="airplayEnabled"><span><strong>Activer AirPlay</strong><small>Affiche le récepteur AirPlay dans les sorties audio de vos appareils Apple.</small></span></label>
         <button class="button primary" type="submit">Enregistrer</button>
       </form>
+      <section class="panel work-panel detail-panel">
+        <h2>Apparence</h2>
+        <form id="appearance-form" class="fields" aria-label="Apparence de ce navigateur">
+          <label><span class="stack-label">Mode d’affichage</span><select name="mode">
+            <option value="system">Suivre le système</option>
+            <option value="light">Clair</option>
+            <option value="dark">Sombre</option>
+          </select></label>
+          <fieldset class="palette-options">
+            <legend class="stack-label">Palette de couleurs</legend>
+            <label class="palette-choice"><input type="radio" name="palette" value="forest" checked><span>Forêt</span></label>
+            <label class="palette-choice"><input type="radio" name="palette" value="ocean"><span>Océan</span></label>
+            <label class="palette-choice"><input type="radio" name="palette" value="plum"><span>Prune</span></label>
+            <label class="palette-choice"><input type="radio" name="palette" value="sunset"><span>Terracotta</span></label>
+          </fieldset>
+        </form>
+      </section>
       <section class="panel work-panel detail-panel">
         <h2>Sortie audio</h2>
         <dl><div><dt>Sortie configurée</dt><dd id="setting-output">—</dd></div></dl>
@@ -262,6 +299,35 @@
           <button class="button secondary" id="check-update" type="button"><span data-icon="refresh"></span>Vérifier</button>
           <button class="button primary" id="install-update" type="button" hidden>Installer la mise à jour</button>
         </div>
+      </section>
+      <section class="panel work-panel" id="backup-settings">
+        <h2>Sauvegarde des réglages</h2>
+        <p class="settings-hint">Enregistre l’identité, la sortie audio, les bibliothèques et l’apparence. Les mots de passe et le jeton MCP restent sur la station.</p>
+        <div class="settings-actions">
+          <button class="button secondary" id="export-settings" type="button">Télécharger les réglages</button>
+        </div>
+        <form class="fields" id="restore-settings-form">
+          <label><span class="stack-label">Fichier de sauvegarde JSON</span><input name="backup" type="file" accept=".json,application/json" required></label>
+          <button class="button secondary" type="submit">Restaurer les réglages</button>
+        </form>
+        <p class="inline-error" id="backup-error" role="status" hidden></p>
+      </section>
+      <section class="panel work-panel" id="station-discovery-settings">
+        <h2>Stations sur le réseau</h2>
+        <button class="button secondary" id="scan-stations" type="button">Détecter les stations</button>
+        <p class="settings-hint" id="station-discovery-status" role="status" hidden></p>
+        <ul class="station-peers" id="station-peers"></ul>
+      </section>
+      <section class="panel work-panel" id="mcp-settings" hidden>
+        <h2>Pilotage par un agent IA</h2>
+        <p class="settings-hint">Utilisez l’adresse MCP et un jeton pour connecter un agent du réseau local.</p>
+        <label><span class="stack-label">Adresse MCP</span><input type="text" id="mcp-address" readonly></label>
+        <p id="mcp-state" class="settings-hint" role="status"></p>
+        <div class="settings-actions">
+          <button class="button secondary" id="mcp-rotate" type="button">Créer un jeton</button>
+          <button class="button secondary" id="mcp-disable" type="button" hidden>Désactiver l’accès MCP</button>
+        </div>
+        <label id="mcp-token-field" hidden><span class="stack-label">Nouveau jeton à copier maintenant</span><input type="text" id="mcp-token" readonly autocomplete="off" spellcheck="false"></label>
       </section>
       <section class="panel work-panel" id="account-settings" hidden>
         <h2>Compte</h2>

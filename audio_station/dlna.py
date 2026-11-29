@@ -1,5 +1,6 @@
 """Discover and browse local UPnP AV ContentDirectory servers."""
 
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
@@ -190,7 +191,7 @@ def _description(location, address):
             endpoint = _peer_link(base, control, peer, advertised_host)
             udn = _text(device, "UDN").lower()
             identifier = hashlib.sha256((udn or endpoint).encode()).hexdigest()[:32]
-            name = _text(device, "friendlyName")[:120] or f"Serveur DLNA {peer}"
+            name = " ".join(_text(device, "friendlyName").split())[:120] or f"Serveur DLNA {peer}"
             return _Server(identifier, name, peer, base, advertised_host, endpoint, service_type)
     raise DlnaError("Cet appareil ne propose pas de bibliothèque DLNA.")
 
@@ -234,18 +235,22 @@ def _probe(target):
 def _browse_request(server, object_id, offset=0, metadata=False):
     if not isinstance(object_id, str) or not 1 <= len(object_id) <= 2048 or not object_id.isprintable():
         raise DlnaError("Identifiant de dossier ou de titre DLNA invalide.")
-    envelope = ET.Element("s:Envelope", {"xmlns:s": SOAP,
-                                         "s:encodingStyle": "http://schemas.xmlsoap.org/soap/encoding/"})
-    browse = ET.SubElement(ET.SubElement(envelope, "s:Body"), "u:Browse", {"xmlns:u": server.service})
     arguments = {"ObjectID": object_id, "BrowseFlag": "BrowseMetadata" if metadata else "BrowseDirectChildren",
                  "Filter": "*", "StartingIndex": str(offset), "RequestedCount": "1" if metadata else str(PAGE_SIZE),
                  "SortCriteria": ""}
+    return _catalog_request(server, "Browse", arguments)
+
+
+def _catalog_request(server, action, arguments):
+    envelope = ET.Element("s:Envelope", {"xmlns:s": SOAP,
+                                         "s:encodingStyle": "http://schemas.xmlsoap.org/soap/encoding/"})
+    method = ET.SubElement(ET.SubElement(envelope, "s:Body"), f"u:{action}", {"xmlns:u": server.service})
     for name, value in arguments.items():
-        ET.SubElement(browse, name).text = value
-    headers = {"Content-Type": 'text/xml; charset="utf-8"', "SOAPACTION": f'"{server.service}#Browse"'}
+        ET.SubElement(method, name).text = value
+    headers = {"Content-Type": 'text/xml; charset="utf-8"', "SOAPACTION": f'"{server.service}#{action}"'}
     root = _document(server.control, server.peer, ET.tostring(envelope, encoding="utf-8",
                                                              xml_declaration=True), headers)
-    response = next((node for node in root.iter() if _tag(node) == "browseresponse"), None)
+    response = next((node for node in root.iter() if _tag(node) == f"{action.lower()}response"), None)
     if response is None or (result := _child(response, "Result")) is None:
         raise DlnaError("Le serveur DLNA n’a pas renvoyé de catalogue.")
     if len(result):
@@ -287,10 +292,16 @@ def _audio_item(item, server):
             media = _peer_link(server.base, resource.text.strip(), server.peer, server.alias)
         except DlnaError:
             continue
+        album_artist = _text(item, "albumArtist") or next((
+            (child.text or "").strip() for child in item
+            if _tag(child) == "artist" and child.get("role", "").casefold() == "albumartist"
+        ), "")
         return {
             "id": item.get("id", ""), "title": _text(item, "title")[:350] or "Titre DLNA",
             "artist": (_text(item, "artist") or _text(item, "creator"))[:350],
+            "albumArtist": album_artist[:350],
             "album": _text(item, "album")[:350], "duration": _audio_duration(resource.get("duration")),
+            "number": _count(_text(item, "originalTrackNumber")),
             "media": media, "_peer": server.peer,
         }
     return None
@@ -318,6 +329,33 @@ class DlnaLibraries:
     def list(self):
         with self._lock:
             return self._summaries(self._saved)
+
+    def backup(self):
+        with self._lock:
+            return [asdict(server) for server in self._saved.values()]
+
+    def prepare_restore(self, entries):
+        if not isinstance(entries, list) or len(entries) > MAX_SERVERS:
+            raise DlnaError("La sauvegarde contient trop de serveurs DLNA ou une liste invalide.")
+        restored = {}
+        for entry in entries:
+            try:
+                server = _Server(**entry)
+                if (not re.fullmatch(r"[0-9a-f]{32}", server.id)
+                        or not server.name.isprintable() or len(server.name) > 120
+                        or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,252}", server.alias)
+                        or not re.fullmatch(re.escape(SERVICE_TYPE) + r"[1-9]\d{0,2}", server.service)):
+                    raise ValueError()
+                peer = _local_peer(server.peer)
+                if any(_peer_url(url, peer) != url for url in (server.base, server.control)):
+                    raise ValueError()
+            except (TypeError, ValueError, AttributeError) as error:
+                raise DlnaError("La sauvegarde contient un serveur DLNA invalide.") from error
+            restored[server.id] = server
+        merged = {**self._saved, **restored}
+        if len(merged) > MAX_SERVERS:
+            raise DlnaError("La liste des serveurs DLNA serait pleine après restauration.")
+        return merged
 
     def discover(self):
         with self._scan_lock:
@@ -420,6 +458,71 @@ class DlnaLibraries:
                     return
 
         visit(object_id, ())
+        return tracks
+
+    def search(self, source_id, query, *, album=False, limit=120):
+        server = self._server(source_id)
+        needle = query.casefold()
+        literal = '"' + query.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        criteria = (f"upnp:album = {literal}" if album else " or ".join(
+            f"{tag} contains {literal}" for tag in ("dc:title", "upnp:artist", "upnp:album")))
+        tracks = []
+        seen = set()
+        deadline = time.monotonic() + 8
+
+        def collect(items):
+            for item in items:
+                if (_tag(item) != "item" or not item.get("id") or item.get("id") in seen
+                        or not (track := _audio_item(item, server))):
+                    continue
+                fields = (track["album"], track["albumArtist"], track["artist"], track["title"])
+                if ((album and fields[0].casefold() == needle)
+                        or (not album and needle in " ".join(fields).casefold())):
+                    seen.add(track["id"])
+                    tracks.append(track)
+                    if len(tracks) >= limit:
+                        break
+
+        try:
+            offset = 0
+            for _ in range(8):
+                items, returned, total = _catalog_request(server, "Search", {
+                    "ContainerID": "0", "SearchCriteria": criteria, "Filter": "*", "StartingIndex": str(offset),
+                    "RequestedCount": str(PAGE_SIZE), "SortCriteria": "",
+                })
+                collect(items)
+                offset += returned
+                if len(tracks) >= limit or not returned or (total and offset >= total) or time.monotonic() >= deadline:
+                    break
+            if tracks:
+                return tracks
+        except DlnaError:
+            pass
+
+        # Some ContentDirectory servers provide Browse only. Prioritize music and matching folders.
+        folders = deque([("0", 0)])
+        visited = set()
+        for _ in range(40):
+            if not folders or time.monotonic() >= deadline or len(tracks) >= limit:
+                break
+            folder, offset = folders.popleft()
+            if (folder, offset) in visited:
+                continue
+            visited.add((folder, offset))
+            try:
+                items, returned, total = _browse_request(server, folder, offset)
+            except DlnaError:
+                continue
+            collect(items)
+            if returned and (not total or offset + returned < total):
+                folders.append((folder, offset + returned))
+            for item in items:
+                if _tag(item) == "container" and (identifier := item.get("id")):
+                    name = _text(item, "title").casefold()
+                    if needle in name or name in ("musique", "music", "albums", "artists", "artistes"):
+                        folders.appendleft((identifier, 0))
+                    else:
+                        folders.append((identifier, 0))
         return tracks
 
     def track(self, source_id, object_id):

@@ -145,6 +145,34 @@ class NetworkLibraries:
                 "error": self.status.get(key, ("pending", ""))[1],
             } for key, entry in self.sources.items()]
 
+    def backup(self):
+        with self.lock:
+            return [{"name": entry["name"], "address": entry["address"],
+                     "protected": bool(entry.get("username"))} for entry in self.sources.values()]
+
+    def prepare_restore(self, entries, parse_name):
+        if not isinstance(entries, list) or len(entries) > 128:
+            raise NetworkLibraryError("La liste des partages dans la sauvegarde est invalide.")
+        merged = {**self.sources}
+        by_address = {entry["address"]: key for key, entry in merged.items()}
+        skipped = []
+        for entry in entries:
+            if not isinstance(entry, dict) or type(entry.get("protected")) is not bool:
+                raise NetworkLibraryError("La sauvegarde contient un partage invalide.")
+            name = parse_name(entry.get("name"), "Le nom du partage")
+            address = normalize_address(entry.get("address"))
+            if address in by_address:
+                key = by_address[address]
+                merged[key] = {**merged[key], "name": name}
+            elif entry["protected"]:
+                skipped.append(name)
+            else:
+                _mount_url(address, "", "")
+                key = f"nas-{uuid4().hex[:16]}"
+                merged[key] = {"name": name, "address": address, "username": "", "password": ""}
+                by_address[address] = key
+        return merged, skipped
+
     def action(self, data, parse_name):
         action = data.get("action")
         with self.lock:

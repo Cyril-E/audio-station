@@ -16,6 +16,7 @@ import time
 from urllib.parse import urlsplit
 
 from .bluetooth import BluetoothError, BluetoothReceiver
+from .local_music import IMPORT_DIRECTORY, IMPORT_LABEL, LocalMusic
 from .mpd import Mpd, MpdCommandError, MpdError, argument, records, seconds, track
 from .nas import MOUNT_ID, NetworkLibraries, NetworkLibraryError, redact_storage_message
 from .outputs import OutputDiscoveryError, alsa_outputs, pulse_outputs
@@ -24,6 +25,8 @@ from .providers import provider_url
 
 LOG = logging.getLogger(__name__)
 PAGE = 100
+QUEUE_PAGE = 200
+QUEUE_LIMIT = 16_384
 HOOK = Path(__file__).with_name("airplay_hook.py").resolve()
 
 
@@ -102,6 +105,19 @@ def seek_value(value):
     return value
 
 
+def queue_move(value):
+    if not isinstance(value, dict):
+        raise StationError("Déplacement de titre invalide.")
+    return (integer(value.get("id"), 0, 2**31 - 1),
+            integer(value.get("target"), 0, 2**31 - 1), flag(value.get("after")))
+
+
+def queue_move_position(source, target, after):
+    if source == target:
+        return source
+    return target + int(after) - int(source < target)
+
+
 def config_string(value):
     return json.dumps(str(value), ensure_ascii=False)
 
@@ -112,6 +128,7 @@ class Station:
         self.state_dir = state
         self.runtime = runtime
         self.music = music
+        self.local_music = LocalMusic(music)
         self.backend = backend or ("pulse" if desktop else "alsa")
         self.initial_device = device if self.backend == "alsa" else "default"
         self.output_key = "pulseOutput" if self.backend == "pulse" else "alsaOutput"
@@ -277,6 +294,8 @@ class Station:
                     self._start_mpd()
                 except OSError:
                     LOG.exception("Impossible de démarrer MPD")
+            if self._running(self.mpd_process):
+                self.local_music.index(self.mpd_endpoint)
             if (self._running(self.airplay_process) and not self.airplay_active
                     and self.airplay_name != self.preferences["airplayName"]):
                 self._terminate_airplay()
@@ -343,6 +362,8 @@ class Station:
 
     def _track(self, row):
         result = track(row)
+        if result["path"].startswith(f"{IMPORT_DIRECTORY}/"):
+            result["source"] = "local"
         parsed = urlsplit(result["path"])
         if parsed.hostname == "127.0.0.1" and parsed.path.startswith("/stream/"):
             entry = self.stream_entry(parsed.path.removeprefix("/stream/")) or {}
@@ -367,9 +388,9 @@ class Station:
                 mpd_available = True
                 rows = records(mpd.command("currentsong"))
                 current = self._track(rows[0]) if rows else None
-                version = status.get("playlist")
+                version = self._queue_revision(status)
                 if version != self.queue_version:
-                    self.queue = [self._track(row) for row in records(mpd.command("playlistinfo", "0:200"))]
+                    self.queue = [self._track(row) for row in records(mpd.command("playlistinfo", f"0:{QUEUE_PAGE}"))]
                     self.queue_version = version
         except (OSError, MpdError):
             self.queue = []
@@ -393,8 +414,9 @@ class Station:
             "external": self.external, "source": source, "playback": playback, "current": current,
             "elapsed": seconds(status.get("elapsed")), "volume": volume if volume >= 0 else None,
             "repeat": status.get("repeat") == "1", "shuffle": status.get("random") == "1",
-            "queue": self.queue, "queueLength": int(status.get("playlistlength", 0)),
-            "indexing": "updating_db" in status, "libraryCount": int(stats.get("songs", 0)),
+            "queue": self.queue, "queueLength": int(status.get("playlistlength", 0)), "queueVersion": self.queue_version,
+            "indexing": "updating_db" in status or self.local_music.pending_index.is_set(),
+            "libraryCount": int(stats.get("songs", 0)), "localUploadAvailable": self.local_music.available(),
             "playerError": redact_storage_message(status.get("error", "")),
         }
 
@@ -402,9 +424,26 @@ class Station:
         with self.lock:
             return self._snapshot()
 
+    def _queue_revision(self, status):
+        return f"{self.mpd_process.pid}:{status['playlist']}" if self.mpd_process and "playlist" in status else None
+
+    def queue_window(self, offset, count):
+        with self.lock, self._mpd() as mpd:
+            status = dict(mpd.command("status"))
+            version = self._queue_revision(status)
+            end = min(int(status.get("playlistlength", 0)), offset + count)
+            queue = []
+            for start in range(offset, end, QUEUE_PAGE):
+                stop = min(start + QUEUE_PAGE, end)
+                queue.extend(self._track(row) for row in records(mpd.command("playlistinfo", f"{start}:{stop}")))
+            if version != self._queue_revision(dict(mpd.command("status"))):
+                raise StationError("La file a changé. Réessayez pour afficher la suite.", 409)
+            return {"queue": queue, "queueVersion": version}
+
     def library(self, path, query, offset):
         path = local_path(path, allow_root=True)
         names = self.network.directories()
+        names[IMPORT_DIRECTORY] = IMPORT_LABEL
         root = path.partition("/")[0]
         if MOUNT_ID.fullmatch(root) and root not in names:
             raise StationError("Ce partage n’est plus enregistré.", 404)
@@ -414,7 +453,7 @@ class Station:
                 # MPD combines filters with AND and negation. Match either the tags or the filename.
                 expression = f"(!((!(any contains {literal})) AND (!(file contains {literal}))))"
                 result = records(mpd.command("search", expression, "window", f"{offset}:{offset + PAGE + 1}"))
-                page = [track(row) for row in result[:PAGE]]
+                page = [self._track(row) for row in result[:PAGE]]
                 return {"directories": [], "directoryNames": names, "tracks": page, "more": len(result) > PAGE}
             result = records(mpd.command("lsinfo", *((path,) if path else ())),
                              ("file", "directory", "playlist"))
@@ -423,12 +462,28 @@ class Station:
             and (not MOUNT_ID.fullmatch(row["directory"]) or row["directory"] in names)
         ]
         directories.sort(key=lambda item: names.get(item, item).casefold())
-        tracks = [track(row) for row in result if "file" in row]
+        tracks = [self._track(row) for row in result if "file" in row]
         return {"directories": directories, "tracks": tracks[offset:offset + PAGE],
                 "directoryNames": names, "more": len(tracks) > offset + PAGE}
 
     def network_libraries(self):
         return self.network.public()
+
+    def album_paths(self, album, artist):
+        expression = f"(album == {argument(album)})"
+        with Mpd(self.mpd_endpoint) as mpd:
+            rows = records(mpd.command("find", expression, "window", "0:1001"))
+        if artist:
+            rows = [row for row in rows if artist.casefold() in {
+                row.get("albumartist", "").casefold(), row.get("artist", "").casefold(),
+            }]
+        def number(row, field):
+            return int(match[0]) if (match := re.match(r"[0-9]{1,6}", row.get(field, ""))) else 0
+
+        rows.sort(key=lambda row: (number(row, "disc"), number(row, "track"), row["file"].casefold()))
+        if len(rows) > 1000:
+            raise StationError("L’album contient trop de résultats. Précisez l’artiste.", 422)
+        return [row["file"] for row in rows]
 
     def network_library_action(self, data):
         try:
@@ -445,6 +500,25 @@ class Station:
                     return mpd.cover(path)
         return None
 
+    def podcast_playback(self, previous_id):
+        with self.lock:
+            if not self._running(self.mpd_process):
+                return None, None
+            with Mpd(self.mpd_endpoint) as mpd:
+                status = dict(mpd.command("status"))
+                if status.get("state") == "pause":
+                    return previous_id, None
+                if status.get("state") != "play":
+                    return None, None
+                if ((self.mpd_process.pid, status.get("songid")) == previous_id
+                        or seconds(status.get("elapsed")) <= 0):
+                    return previous_id, None
+                row = dict(mpd.command("currentsong"))
+            prefix = f"http://127.0.0.1:{self.port}/stream/"
+            path = row.get("file", "")
+            return (self.mpd_process.pid, row.get("id")), (
+                self.stream_entry(path[len(prefix):]) if path.startswith(prefix) else None)
+
     def stream_entry(self, key):
         return self.episodes.get(key)
 
@@ -454,9 +528,12 @@ class Station:
             save_json(self.episodes_path, updated)
             self.episodes = updated
 
-    def _add_stream(self, mpd, key):
-        uri = f"http://127.0.0.1:{self.port}/stream/{key}"
-        identifier = dict(mpd.command("addid", uri)).get("id")
+    def _stream_uri(self, key):
+        return f"http://127.0.0.1:{self.port}/stream/{key}"
+
+    @staticmethod
+    def _add_to_queue(mpd, location):
+        identifier = dict(mpd.command("addid", location)).get("id")
         if identifier is None:
             raise MpdError("Le lecteur n’a pas renvoyé l’identifiant du morceau ajouté.")
         return identifier
@@ -468,7 +545,7 @@ class Station:
             key = episode["key"]
             self._store_stream_entries({key: episode})
             with self._mpd() as mpd:
-                identifier = self._add_stream(mpd, key)
+                identifier = self._add_to_queue(mpd, self._stream_uri(key))
                 if immediate:
                     mpd.command("playid", identifier)
 
@@ -487,7 +564,7 @@ class Station:
                         LOG.warning("MPD a refusé l’annulation de la commande %s", command)
                         restored = False
         except (MpdError, OSError):
-            LOG.warning("Impossible de terminer l’annulation des ajouts DLNA dans MPD")
+            LOG.warning("Impossible de terminer l’annulation des ajouts dans MPD")
             return False
         return restored
 
@@ -502,7 +579,14 @@ class Station:
                     or entry.get("source") != "dlna" or not isinstance(media, str) or not media):
                 raise StationError("Le dossier contient un titre DLNA invalide.", 422)
             streams[key] = entry
+        return self._queue_tracks([self._stream_uri(entry["key"]) for entry in entries], streams, immediate)
 
+    def play_album(self, paths, immediate=True):
+        if not paths:
+            raise StationError("Aucun morceau trouvé pour cet album.", 404)
+        return self._queue_tracks([local_path(path) for path in paths], {}, immediate)
+
+    def _queue_tracks(self, locations, streams, immediate):
         with self.lock:
             if immediate:
                 self._select_player()
@@ -514,9 +598,9 @@ class Station:
                 with self._mpd() as mpd:
                     status = dict(mpd.command("status")) if immediate else {}
                     self._store_stream_entries(streams)
-                    for entry in entries:
+                    for location in locations:
                         adding = True
-                        identifiers.append(self._add_stream(mpd, entry["key"]))
+                        identifiers.append(self._add_to_queue(mpd, location))
                         adding = False
                     if immediate:
                         for option in ("random", "single", "consume"):
@@ -541,9 +625,13 @@ class Station:
                 raise
             return len(identifiers)
 
-    def settings(self, data):
+    def settings(self, data, device=None):
         with self.lock:
             updated = station_preferences(data, self.preferences)
+            if device is not None and device != self.device:
+                updated[self.output_key] = device
+                self._apply_output(updated, device)
+                return
             if updated != self.preferences:
                 save_json(self.config_path, updated)
                 toggle_airplay = updated["airplayEnabled"] != self.preferences["airplayEnabled"]
@@ -585,21 +673,23 @@ class Station:
                 return state
             if not any(device == item["id"] for item in state["outputs"]):
                 raise StationError("Cette sortie audio n’est plus disponible.", 409)
-            self._select_player()
-            self._terminate_airplay()
-            self.attempt_airplay = self.attempt_mpd = 0
-            if self._running(self.mpd_process):
-                self.mpd_process.terminate()
-                try:
-                    self.mpd_process.wait(timeout=5)
-                except subprocess.TimeoutExpired as error:
-                    raise StationError("Le lecteur se ferme. Réessayez dans quelques secondes.", 409) from error
-            # Un arrêt normal de MPD enregistre la file et la position dans son fichier d’état.
-            updated = {**self.preferences, self.output_key: device}
-            save_json(self.config_path, updated)
-            self.preferences = updated
-            self.device = self.bluetooth.device = device
+            self._apply_output({**self.preferences, self.output_key: device}, device)
             return {**state, "current": device}
+
+    def _apply_output(self, updated, device):
+        self._select_player()
+        self._terminate_airplay()
+        self.attempt_airplay = self.attempt_mpd = 0
+        if self._running(self.mpd_process):
+            self.mpd_process.terminate()
+            try:
+                self.mpd_process.wait(timeout=5)
+            except subprocess.TimeoutExpired as error:
+                raise StationError("Le lecteur se ferme. Réessayez dans quelques secondes.", 409) from error
+        # A normal MPD shutdown saves the queue and playback position.
+        save_json(self.config_path, updated)
+        self.preferences = updated
+        self.device = self.bluetooth.device = device
 
     def bluetooth_action(self, data):
         action = data.get("action")
@@ -669,13 +759,16 @@ class Station:
     def player_action(self, data):
         action, value = data.get("action"), data.get("value")
         with self.lock, self._mpd() as mpd:
-            if action in {"toggle", "next", "previous", "seek", "play-id", "play-track"}:
+            if action in {"toggle", "pause", "resume", "next", "previous", "seek", "play-id", "play-track"}:
                 self._select_player()
-            if action == "toggle":
+            if action in {"toggle", "pause", "resume"}:
                 state = dict(mpd.command("status"))["state"]
-                if state == "stop":
+                if action == "pause":
+                    if state == "play":
+                        mpd.command("pause", 1)
+                elif state == "stop":
                     mpd.command("play")
-                else:
+                elif action == "toggle" or state == "pause":
                     mpd.command("pause", int(state == "play"))
             elif action in {"stop", "next", "previous", "clear", "update"}:
                 mpd.command(action)
@@ -692,6 +785,16 @@ class Station:
             elif action in {"play-id", "remove-id"}:
                 command = "playid" if action == "play-id" else "deleteid"
                 mpd.command(command, integer(value, 0, 2**31 - 1))
+            elif action == "move-id":
+                identifier, anchor, after = queue_move(value)
+                origin = dict(mpd.command("playlistid", identifier)).get("pos")
+                target = dict(mpd.command("playlistid", anchor)).get("pos")
+                if origin is None or target is None:
+                    raise StationError("La file a changé. Le titre à déplacer ou sa destination a disparu.", 409)
+                source = int(origin)
+                destination = queue_move_position(source, int(target), after)
+                if source != destination:
+                    mpd.command("moveid", identifier, destination)
             elif action == "volume":
                 mpd.command("setvol", integer(value, 0, 100))
             elif action == "seek":

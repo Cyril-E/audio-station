@@ -48,6 +48,14 @@ Pour écouter avec AirPlay depuis un iPhone, ouvrez le Centre de contrôle, touc
 
 Les paquets standard fournissent AirPlay classique. AirPlay 2 nécessite une compilation appropriée de Shairport Sync et le service NQPTP. Vous pouvez choisir ce binaire via `AUDIO_STATION_SHAIRPORT` dans `/etc/audio-station.env`. [Installation AirPlay 2 et NQPTP](https://github.com/mikebrady/shairport-sync/blob/master/BUILD.md).
 
+## Bibliothèque locale et file d’attente
+
+Dans **Bibliothèques**, déposez des fichiers audio sur la zone d’import ou cliquez pour les sélectionner. La station les conserve dans `/srv/audio-station/music/audio-station-imports` et les indexe dans **Fichiers déposés sur le Pi**. La limite est de 512 Mio par fichier. Un fichier portant le même nom est refusé pour préserver le morceau enregistré.
+
+Si le dossier musical principal du Pi correspond à un montage NAS, utilisez un dossier musical local et ajoutez le NAS dans les réglages de bibliothèques réseau pour activer le dépôt sur le Pi.
+
+Dans la file d’attente, utilisez la poignée d’un morceau pour le déplacer sans interrompre le morceau en cours. Au clavier, la poignée permet aussi de déplacer un titre. Le mini-lecteur reste disponible pendant la lecture et la pause.
+
 ## Bibliothèque NAS
 
 Dans **Réglages → Bibliothèques réseau**, donnez un nom à votre partage et saisissez son adresse, par exemple `smb://nas.local/Musique` ou `nfs://nas.local/export/musique?version=4`. Si SMB exige une connexion, indiquez le nom d’utilisateur et le mot de passe dans **Identifiants SMB**. Préférez un compte NAS en lecture seule. Les données du compte restent dans le dossier de données privé de la station.
@@ -69,6 +77,30 @@ Dans **Réglages → Serveurs DLNA / UPnP**, cliquez sur **Détecter les serveur
 Dans un dossier DLNA, **Lire le dossier** lance le premier morceau et poursuit dans l’ordre fourni par le serveur. Cette action désactive la lecture aléatoire. **Ajouter le dossier à la file** place tous ses morceaux en fin de file et laisse la lecture en cours continuer. Les deux actions incluent les sous-dossiers.
 
 Pendant la lecture ou la pause, le mini-lecteur de la barre latérale affiche le titre, la progression et les commandes pour reprendre la lecture ou changer de morceau.
+
+## Favoris de podcasts
+
+Dans **Podcasts**, ouvrez une émission ou son flux RSS, puis choisissez **Ajouter aux favoris**. Le nombre d’épisodes non lus est actualisé à l’ouverture du flux. Dès qu’un épisode commence à jouer, la station le marque comme lu. Le bouton **Tout marquer comme lu** agit sur le flux ouvert. Chaque épisode peut également être marqué comme lu ou non lu.
+
+## Apparence et sauvegarde
+
+Dans **Réglages → Apparence**, choisissez le mode clair, sombre ou celui du système et une palette. Le choix est conservé dans le navigateur utilisé.
+
+Dans **Réglages → Sauvegarde des réglages**, téléchargez le fichier JSON ou restaurez une sauvegarde. Le fichier contient l’identité, la sortie audio, les bibliothèques et l’apparence. La restauration ajoute les bibliothèques sauvegardées et conserve les autres. Elle conserve les identifiants SMB déjà enregistrés pour une adresse et demande de les ressaisir si le partage protégé n’existe pas sur le Pi. Les identifiants, sessions, jetons MCP, fichiers audio, favoris de podcasts et états de lecture restent sur la station.
+
+Dans **Réglages → Stations sur le réseau**, lancez la détection des autres Audio Station. Les stations doivent partager un réseau où les annonces mDNS sont transmises.
+
+## Pilotage par un agent IA
+
+Dans **Réglages → Pilotage par un agent IA**, créez un jeton et copiez-le dans le client MCP. Utilisez l’adresse de la station avec le chemin `/mcp` et le transport **Streamable HTTP**. Configurez l’en-tête `Authorization: Bearer VOTRE_JETON`. Le jeton s’affiche à sa création. Régénérer le jeton révoque le précédent.
+
+Utilisez ce point de connexion depuis le réseau local ou via un accès privé. Avec un client hors de ce réseau, vous pouvez établir un tunnel SSH et utiliser `http://127.0.0.1:18080/mcp`.
+
+```sh
+ssh -N -L 18080:127.0.0.1:8080 votre_compte@nom-du-pi.local
+```
+
+Connectez l’agent à la station de la pièce voulue, puis demandez par exemple « Lance l’album *Arrival* d’ABBA dans la salle de bain ». Le serveur identifie la pièce, cherche des titres et albums dans la bibliothèque locale et les sources réseau, puis pilote la lecture. Pour un serveur DLNA dépourvu de fonction de recherche, Audio Station parcourt un nombre limité de dossiers. [Transport Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http).
 
 ## Services web
 

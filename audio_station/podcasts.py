@@ -4,9 +4,11 @@ import hashlib
 import http.client
 import ipaddress
 import json
+from pathlib import Path
 import re
 import socket
 import ssl
+import threading
 import time
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
@@ -183,14 +185,135 @@ def _feed(url, _period):
             if key in ids:
                 break
             ids.add(key)
+            guid = (item.findtext("guid") or "").strip()
             episodes.append({
-                "key": key, "media": media, "title": (item.findtext("title") or title)[:350],
+                "key": key, "statusKey": hashlib.sha256(guid.encode()).hexdigest()[:32] if guid else key,
+                "media": media, "title": (item.findtext("title") or title)[:350],
                 "artist": title[:350], "duration": _duration(item.findtext(ITUNES + "duration", "")),
                 "date": item.findtext("pubDate", ""),
             })
             break
-    return {"title": title, "artist": channel.findtext(ITUNES + "author", ""), "episodes": episodes}
+    return {"title": title[:350], "artist": channel.findtext(ITUNES + "author", "")[:350], "episodes": episodes}
 
 
 def feed(url):
     return _feed(url, int(time.time() // 300))
+
+
+def _feed_address(url):
+    return public_url(url).geturl().split("#", 1)[0]
+
+
+def _show_id(url):
+    return hashlib.sha256(url.encode()).hexdigest()[:32]
+
+
+class PodcastLibrary:
+    """Persist favorites and read markers. Counts reflect the latest opened feed."""
+
+    def __init__(self, state_dir, read_json, save_json):
+        self.path = Path(state_dir) / "podcasts.json" if state_dir is not None else None
+        self._shows = read_json(self.path) if self.path else {}
+        self._save_json = save_json
+        self._lock = threading.RLock()
+        self.revision = 0
+
+    def _store(self, identifier, show):
+        if self._shows.get(identifier) == show:
+            return
+        updated = {**self._shows, identifier: show}
+        if self.path:
+            self._save_json(self.path, updated)
+        self._shows = updated
+        self.revision += 1
+
+    @staticmethod
+    def _catalog(url, data):
+        return {
+            "feed": url, "title": data["title"], "artist": data["artist"],
+            "known": sorted({episode["statusKey"] for episode in data["episodes"]}),
+        }
+
+    def overview(self, url=""):
+        identifier = _show_id(_feed_address(url)) if url else None
+        with self._lock:
+            favorites = [
+                {**{key: show[key] for key in ("feed", "title", "artist")},
+                 "unread": len(set(show["known"]).difference(show["read"]))}
+                for show in self._shows.values() if show["favorite"]
+            ]
+            favorites.sort(key=lambda show: (show["title"].casefold(), show["feed"]))
+            current = self._shows.get(identifier, {})
+            return {"favorites": favorites, "favorite": current.get("favorite", False),
+                    "read": current.get("read", []), "revision": self.revision}
+
+    def has_favorites(self):
+        return any(show["favorite"] for show in self._shows.values())
+
+    def browse(self, url):
+        url = _feed_address(url)
+        data = feed(url)
+        identifier = _show_id(url)
+        with self._lock:
+            if current := self._shows.get(identifier):
+                if current["favorite"]:
+                    self._store(identifier, {**current, **self._catalog(url, data)})
+            favorites = self.overview(url)
+            return {
+                "title": data["title"], "artist": data["artist"], "feed": url,
+                "episodes": [{key: value for key, value in entry.items() if key != "media"}
+                             for entry in data["episodes"]],
+                **favorites,
+            }
+
+    def set_favorite(self, url, enabled):
+        url = _feed_address(url)
+        identifier = _show_id(url)
+        catalog = self._catalog(url, feed(url)) if enabled else {}
+        with self._lock:
+            current = self._shows.get(identifier)
+            if current or enabled:
+                self._store(identifier, {"read": [], **(current or {}), **catalog, "favorite": enabled})
+            return self.overview(url)
+
+    def set_read(self, url, key, read):
+        url = _feed_address(url)
+        identifier = _show_id(url)
+        data = feed(url)
+        catalog = self._catalog(url, data)
+        if key is None:
+            if not read:
+                raise PodcastError("Précisez l’épisode à marquer comme non lu.")
+            keys = catalog["known"]
+        else:
+            episode = next((entry for entry in data["episodes"] if entry["key"] == key), None)
+            if episode is None:
+                raise PodcastError("Cet épisode ne figure plus dans le flux.")
+            keys = (episode["statusKey"],)
+        with self._lock:
+            current = self._shows.get(identifier)
+            if not current or not current["favorite"]:
+                raise PodcastError("Ajoutez ce podcast aux favoris pour suivre ses épisodes.")
+            marked = set(current["read"])
+            if read:
+                marked.update(keys)
+            else:
+                marked.difference_update(keys)
+            self._store(identifier, {**current, **catalog, "read": sorted(marked)})
+            return self.overview(url)
+
+    @staticmethod
+    def queued_episode(url, key):
+        url = _feed_address(url)
+        episode = next((item for item in feed(url)["episodes"] if item["key"] == key), None)
+        if episode is None:
+            return None
+        return {**episode, "_podcast_show": _show_id(url), "_podcast_episode": episode["statusKey"]}
+
+    def mark_playing(self, episode):
+        identifier = episode.get("_podcast_show")
+        key = episode.get("_podcast_episode")
+        with self._lock:
+            current = self._shows.get(identifier)
+            if current and current["favorite"] and key and key not in current["read"]:
+                self._store(identifier, {**current, "read": sorted([*current["read"], key])})

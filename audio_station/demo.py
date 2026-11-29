@@ -2,7 +2,7 @@
 import threading
 import time
 
-from .station import PAGE, StationError, flag, integer, seek_value, station_preferences
+from .station import PAGE, QUEUE_PAGE, StationError, flag, integer, queue_move, queue_move_position, seek_value, station_preferences
 
 
 SAMPLES = [
@@ -33,6 +33,7 @@ class DemoStation:
         ]
         self.queue = [dict(item, id=index) for index, item in enumerate(self.tracks, 1)]
         self.identifier = len(self.queue)
+        self.queue_version = 0
         self.index = 0
         self.playback = "paused"
         self.position = 76.0
@@ -50,7 +51,7 @@ class DemoStation:
     def snapshot(self):
         with self.lock:
             current = self.queue[self.index] if self.queue else None
-            if current and self.playback == "playing" and self._elapsed() >= current["duration"]:
+            if current and current["duration"] and self.playback == "playing" and self._elapsed() >= current["duration"]:
                 self._skip(1)
                 current = self.queue[self.index]
             return {
@@ -68,10 +69,15 @@ class DemoStation:
                 "source": "bluetooth" if self.bluetooth_active else current and current["source"],
                 "playback": "external" if self.bluetooth_active else self.playback,
                 "current": None if self.bluetooth_active else current, "elapsed": self._elapsed(), "volume": self.volume,
-                "repeat": self.repeat, "shuffle": self.shuffle, "queue": list(self.queue),
+                "repeat": self.repeat, "shuffle": self.shuffle, "queue": self.queue[:QUEUE_PAGE],
+                "queueVersion": str(self.queue_version),
                 "queueLength": len(self.queue), "indexing": time.monotonic() < self.scan_until,
                 "libraryCount": len(self.tracks), "playerError": "",
             }
+
+    def queue_window(self, offset, count):
+        with self.lock:
+            return {"queue": self.queue[offset:offset + count], "queueVersion": str(self.queue_version)}
 
     def library(self, path, query, offset):
         if query:
@@ -146,6 +152,7 @@ class DemoStation:
 
     def _append(self, item, immediate):
         self.identifier += 1
+        self.queue_version += 1
         self.queue.append(dict(item, id=self.identifier))
         if immediate:
             self._start(len(self.queue) - 1)
@@ -155,7 +162,18 @@ class DemoStation:
             if immediate and self.bluetooth_active:
                 raise StationError("Quittez le mode Bluetooth pour reprendre le lecteur.", 409)
             self._append({"title": episode["title"], "artist": episode["artist"], "duration": episode["duration"],
-                          "album": "", "path": None, "source": "podcast"}, immediate)
+                          "album": "", "path": None, "source": "podcast",
+                          "_podcast_show": episode.get("_podcast_show"), "_podcast_episode": episode.get("_podcast_episode")},
+                         immediate)
+
+    def podcast_playback(self, previous_id):
+        state = self.snapshot()
+        if state["playback"] == "paused":
+            return previous_id, None
+        if state["playback"] != "playing" or not state["current"]:
+            return None, None
+        current = state["current"]
+        return current["id"], current if current["id"] != previous_id else None
 
     def player_action(self, data):
         action, value = data.get("action"), data.get("value")
@@ -188,13 +206,27 @@ class DemoStation:
                     self._start(index)
                 else:
                     self.queue.pop(index)
+                    self.queue_version += 1
                     if index == self.index:
                         self.index = min(self.index, max(0, len(self.queue) - 1))
                         self.playback, self.position = "idle", 0
                     elif index < self.index:
                         self.index -= 1
+            elif action == "move-id":
+                identifier, anchor, after = queue_move(value)
+                positions = {item["id"]: index for index, item in enumerate(self.queue)}
+                if identifier not in positions or anchor not in positions:
+                    raise StationError("La file a changé. Le titre à déplacer ou sa destination a disparu.", 409)
+                current = self.queue[self.index]["id"]
+                source = positions[identifier]
+                destination = queue_move_position(source, positions[anchor], after)
+                if source != destination:
+                    self.queue.insert(destination, self.queue.pop(source))
+                    self.index = next(index for index, item in enumerate(self.queue) if item["id"] == current)
+                    self.queue_version += 1
             elif action == "clear":
                 self.queue.clear()
+                self.queue_version += 1
                 self.index, self.position, self.playback = 0, 0, "idle"
             elif action == "update":
                 self.scan_until = time.monotonic() + 1

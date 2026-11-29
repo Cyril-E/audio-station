@@ -5,6 +5,9 @@ const icons = {
   home: '<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
   library: '<path d="M3 5h7l2 3h9v12H3z"/><path d="M7 13h10m-10 3h6"/>',
   podcast: '<circle cx="12" cy="10" r="2"/><path d="M8 15a6 6 0 1 1 8 0m-9 4a10 10 0 1 1 10 0"/><path d="m10 15 1 6h2l1-6z"/>',
+  star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9z"/>',
+  read: '<path d="m5 12 4 4 10-10"/>',
+  unread: '<circle cx="12" cy="12" r="4.5"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="var(--icon-fill, currentColor)"/><circle cx="15" cy="17" r="2.5" fill="var(--icon-fill, currentColor)"/>',
   speaker: '<rect x="6" y="2.5" width="12" height="19" rx="2"/><circle cx="12" cy="14.5" r="3.2"/><path d="M12 7h.01"/>',
@@ -21,6 +24,7 @@ const icons = {
   repeat: '<path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h14M7 22l-4-4 4-4m14-3v4a3 3 0 0 1-3 3H4"/>',
   trash: '<path d="M4 7h16M10 4h4m4 3-1 13H7L6 7m4 4v5m4-5v5"/>',
   queue: '<path d="M4 6h16M4 12h16M4 18h10m3 3 4-3-4-3z"/>',
+  grip: '<path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" stroke-width="3"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   volume: '<path d="M3 9h4l5-4v14l-5-4H3zm13 0a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>',
@@ -43,6 +47,49 @@ const timeText = (seconds) => {
   return `${minutes}:${String(value % 60).padStart(2, "0")}`;
 };
 const isRemoteSource = (source) => ["airplay", "web", "bluetooth"].includes(source);
+const appearanceKey = "audio-station-appearance";
+const appearanceModes = ["system", "light", "dark"];
+const appearancePalettes = ["forest", "ocean", "plum", "sunset"];
+const systemAppearance = window.matchMedia?.("(prefers-color-scheme: dark)");
+
+function validateAppearance(value) {
+  return appearanceModes.includes(value?.mode) && appearancePalettes.includes(value?.palette);
+}
+
+function loadAppearance() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(appearanceKey));
+    if (validateAppearance(stored)) return stored;
+  } catch {
+    // The system preference also works when browser storage is unavailable.
+  }
+  return { mode: "system", palette: "forest" };
+}
+
+let appearance = loadAppearance();
+
+function readAppearance() {
+  return { mode: appearance.mode, palette: appearance.palette };
+}
+
+function renderAppearance() {
+  const { mode, palette } = appearance;
+  const root = document.documentElement;
+  root.dataset.mode = mode === "system" ? (systemAppearance?.matches ? "dark" : "light") : mode;
+  root.dataset.palette = palette;
+  const form = $("#appearance-form");
+  form.elements.mode.value = mode;
+  form.elements.palette.value = palette;
+  $('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--deep").trim();
+}
+
+function setAppearance(value) {
+  if (!validateAppearance(value)) return false;
+  appearance = { mode: value.mode, palette: value.palette };
+  try { localStorage.setItem(appearanceKey, JSON.stringify(appearance)); } catch {}
+  renderAppearance();
+  return true;
+}
 
 const providers = {
   youtube: { name: "YouTube", url: "https://www.youtube.com/", hosts: ["www.youtube.com", "youtube.com", "youtu.be"], icon: "video", tint: "rose", caption: "Vidéos et playlists dans le lecteur officiel." },
@@ -59,6 +106,13 @@ const pages = {
 let state = null;
 let activePage = "";
 let queueSignature = "";
+const queuePageSize = 200;
+let queueShown = queuePageSize;
+let queueExtra = null;
+let queuePageAttempt = null;
+let queuePageLoading = false;
+let queueDrag = null;
+let movingQueue = false;
 let artKey = "";
 let settingsDirty = false;
 let toastTimer;
@@ -69,7 +123,15 @@ let bluetoothError = "";
 let libraryVersion = 0;
 let podcastVersion = 0;
 let library = { path: "", query: "", offset: 0, rows: [], directories: [] };
+const importDirectory = "audio-station-imports";
+let localUploadBusy = false;
+let uploadedLibraryChanged = false;
 let podcast = { feed: "", data: null, visible: 25 };
+let podcastOverviewRequest = 0;
+let podcastOverviewRevision = null;
+let podcastOverviewPending = false;
+let podcastUpdating = false;
+let podcastFavoritesSignature = "";
 let networkLibraries = [];
 let dlnaLibraries = [];
 let discoveredDlna = [];
@@ -84,6 +146,8 @@ let outputInfo = null;
 let outputBusy = false;
 let releaseInfo = null;
 let updateBusy = false;
+let backupBusy = false;
+let mcpBusy = false;
 const editing = new Set();
 
 function toast(message, error = false) {
@@ -137,6 +201,12 @@ function applySession(result) {
   if (!open) {
     $$("dialog[open]").forEach((dialog) => dialog.close());
     state = null;
+    queueShown = queuePageSize;
+    queueExtra = null;
+    queuePageAttempt = null;
+    $("#mcp-token").value = "";
+    $("#mcp-token-field").hidden = true;
+    $("#station-peers").replaceChildren();
     $("#mini-player").hidden = true;
     settingsDirty = false;
     outputInfo = releaseInfo = null;
@@ -144,6 +214,14 @@ function applySession(result) {
     libraryVersion++;
     library = { path: "", query: "", offset: 0, rows: [], directories: [] };
     $("#library-search input").value = "";
+    podcastVersion++;
+    podcastOverviewRequest++;
+    podcastOverviewRevision = null;
+    podcastFavoritesSignature = "";
+    podcast = { feed: "", data: null, visible: 25 };
+    $("#podcast-favorite-list").replaceChildren();
+    $("#podcast-results").innerHTML = '<p class="empty-message">Recherchez une émission ou ouvrez son flux RSS pour afficher les épisodes.</p>';
+    $("#podcast-more").hidden = true;
     dlnaRequest++;
     dlnaBrowse = { source: "", trail: [{ id: "0", name: "Bibliothèque" }], rows: [], nextOffset: null };
     $("#network-library-form [name=password]").value = "";
@@ -325,7 +403,7 @@ function renderPlayer() {
   }[source];
   const locked = Boolean(remote);
   const playing = playback === "playing";
-  const tag = remote?.tag || { nas: "Bibliothèque NAS", podcast: "Podcast", dlna: "Serveur DLNA" }[source] || "Lecteur audio";
+  const tag = remote?.tag || { nas: "Bibliothèque réseau", local: "Musique du Pi", podcast: "Podcast", dlna: "Serveur DLNA" }[source] || "Lecteur audio";
   const sourceIcon = remote?.icon || (source === "podcast" ? "podcast" : "disc");
   text("#now-source > span:last-child", tag);
   $("#now-source > span:first-child").innerHTML = icon(sourceIcon);
@@ -337,7 +415,7 @@ function renderPlayer() {
   $("#close-player").hidden = source !== "web";
   $("#manage-bluetooth").hidden = source !== "bluetooth";
   $("#cover > span").innerHTML = icon(sourceIcon);
-  const art = current?.source === "nas" && current.id !== null
+  const art = ["nas", "local"].includes(current?.source) && current.id !== null
     ? state.demo ? "/assets/demo-cover.jpg" : `/api/art/${current.id}` : "";
   const key = `${current?.path || ""}|${art}`;
   if (artKey !== key) {
@@ -386,32 +464,123 @@ function renderPlayer() {
   note.textContent = remote ? `Réglez le volume depuis ${remote.device}.` : "";
 }
 
+function visibleQueue() {
+  const { queue, queueVersion } = state;
+  return queueExtra && queueExtra.version === queueVersion ? queueExtra.rows : queue;
+}
+
+async function loadMoreQueue(expand = false) {
+  if (!state?.mpdAvailable || !state.queueVersion || queuePageLoading) return;
+  const { queueLength, queueVersion } = state;
+  const rows = visibleQueue();
+  if (expand && rows.length >= queueShown) queueShown = rows.length + queuePageSize;
+  const count = Math.min(queueLength, queueShown) - rows.length;
+  if (count <= 0) return;
+  queuePageLoading = true;
+  queuePageAttempt = queueVersion;
+  $("#queue-more").disabled = true;
+  try {
+    const page = await api(`/api/player/queue?offset=${rows.length}&count=${count}`);
+    if (page.queueVersion === queueVersion && state?.queueVersion === queueVersion) {
+      queueExtra = { version: queueVersion, rows: [...rows, ...page.queue] };
+    }
+  } catch (error) {
+    if (expand) toast(error.message, true);
+  } finally {
+    queuePageLoading = false;
+    if (state) renderQueue();
+  }
+}
+
 function renderQueue() {
-  const { queue, queueLength, current, demo, source } = state;
+  const { queueLength, queueVersion, current, demo, source } = state;
+  const queue = visibleQueue();
+  if (activePage === "overview" && !queuePageLoading && queuePageAttempt !== queueVersion &&
+      queue.length < Math.min(queueShown, queueLength)) loadMoreQueue();
+  if (queuePageLoading && queueExtra && queueExtra.version !== queueVersion) return;
   const locked = isRemoteSource(source);
-  const signature = JSON.stringify([queue, current?.id, locked, demo, state.mpdAvailable]);
-  if (signature !== queueSignature) {
+  const canReorder = queue.length > 1 && state.mpdAvailable;
+  const signature = JSON.stringify([queueVersion ?? queue, queue.length, current?.id, locked, demo, state.mpdAvailable]);
+  if (signature !== queueSignature && !queueDrag) {
     queueSignature = signature;
+    const focusedHandle = document.activeElement?.dataset.moveId;
     $("#queue").innerHTML = queue.map((item, index) => {
       const playing = item.id === current?.id;
       const cover = demo && index === 0 && item.source === "nas" ? '<img src="/assets/demo-cover.jpg" alt="">' :
         icon(item.source === "podcast" ? "podcast" : "note");
-      return `<li class="queue-row${playing ? " current" : ""}">
+      const handle = canReorder ? `<button type="button" class="icon-button queue-handle" data-move-id="${item.id}"
+        aria-label="Déplacer ${escape(item.title)}" aria-describedby="queue-reorder-hint" aria-keyshortcuts="ArrowUp ArrowDown"
+        title="Déplacer le titre">${icon("grip")}</button>` : "";
+      return `<li class="queue-row${playing ? " current" : ""}" data-queue-id="${item.id}">${handle}
         <button type="button" class="queue-play" data-play-id="${item.id}" aria-label="Lire ${escape(item.title)}"${locked || !state.mpdAvailable ? " disabled" : ""}>
           <span class="queue-art preview-${index % 4}">${cover}</span>
-          <span class="queue-info"><strong>${escape(item.title)}</strong><small>${escape(item.artist || { podcast: "Podcast", dlna: "Serveur DLNA" }[item.source] || "Bibliothèque NAS")}</small></span>
+          <span class="queue-info"><strong>${escape(item.title)}</strong><small>${escape(item.artist || { podcast: "Podcast", dlna: "Serveur DLNA", local: "Bibliothèque locale" }[item.source] || "Bibliothèque NAS")}</small></span>
           <span class="queue-duration">${item.duration ? timeText(item.duration) : ""}</span>
         </button>
         <button type="button" class="icon-button queue-remove" data-remove-id="${item.id}" aria-label="Retirer ${escape(item.title)}" title="Retirer de la file">${icon("close")}</button>
       </li>`;
     }).join("");
+    if (focusedHandle !== undefined) $(`[data-move-id="${focusedHandle}"]`)?.focus({ preventScroll: true });
   }
   $("#queue").hidden = !queue.length;
+  $("#queue-reorder-hint").hidden = !canReorder;
   $("#queue-empty").hidden = Boolean(queue.length);
   $("#clear-queue").disabled = !queueLength || !state.mpdAvailable;
   text("#queue-count", queueLength ? `${queueLength} titre${queueLength > 1 ? "s" : ""}` : "Aucun titre");
   $("#queue-note").hidden = queueLength <= queue.length;
-  text("#queue-note", `${queue.length} premiers titres affichés.`);
+  text("#queue-note", `${queue.length} titres affichés sur ${queueLength}.`);
+  $("#queue-more").hidden = queueLength <= queue.length;
+  $("#queue-more").disabled = queuePageLoading || !state.mpdAvailable;
+}
+
+async function moveQueue(id, target, after) {
+  if (movingQueue || queuePageLoading || !state?.mpdAvailable || id === target) return;
+  movingQueue = true;
+  try {
+    await player("move-id", { id, target, after }, "Ordre de la file mis à jour.");
+  } finally {
+    movingQueue = false;
+  }
+}
+
+function queueDragPosition() {
+  const drag = queueDrag;
+  if (!drag) return;
+  const list = $("#queue");
+  const { x, y } = drag;
+  const bounds = list.getBoundingClientRect();
+  const inside = x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
+  const rowAt = (offset) => document.elementFromPoint(x, y + offset)?.closest("[data-queue-id]");
+  const row = inside ? rowAt(0) || rowAt(4) || rowAt(-4) : null;
+  drag.target?.removeAttribute("data-queue-drop");
+  drag.target = row && row !== drag.row ? row : null;
+  if (drag.target) {
+    const { top, height } = row.getBoundingClientRect();
+    drag.after = y >= top + height / 2;
+    row.dataset.queueDrop = drag.after ? "after" : "before";
+  }
+  if (!inside) return;
+  const top = Math.max(bounds.top, 0);
+  const bottom = Math.min(bounds.bottom, window.innerHeight);
+  const step = y < top + 23 ? -7 : y > bottom - 23 ? 7 : 0;
+  if (step) {
+    const previous = list.scrollTop;
+    list.scrollTop += step;
+    if (list.scrollTop !== previous) drag.frame = requestAnimationFrame(queueDragPosition);
+  }
+}
+
+function finishQueueDrag(event, drop = false) {
+  const drag = queueDrag;
+  if (!drag || drag.pointer !== event.pointerId) return;
+  cancelAnimationFrame(drag.frame);
+  queueDrag = null;
+  drag.row.classList.remove("dragging");
+  drag.target?.removeAttribute("data-queue-drop");
+  if (state) renderQueue();
+  if (drop && drag.target) {
+    moveQueue(Number(drag.row.dataset.queueId), Number(drag.target.dataset.queueId), drag.after);
+  }
 }
 
 function renderBluetooth() {
@@ -459,13 +628,13 @@ function render() {
   text("#airplay-card-status", !state.airplayEnabled ? "Désactivé" : bluetooth ? "Suspendu pendant le Bluetooth" :
     state.airplayAvailable ? "Prêt à recevoir" : "Récepteur indisponible");
   text("#library-card-status", state.indexing ? "Indexation en cours" :
-    state.libraryCount ? `${state.libraryCount} titre${state.libraryCount > 1 ? "s" : ""} indexé${state.libraryCount > 1 ? "s" : ""}` : "Musique du réseau");
+    state.libraryCount ? `${state.libraryCount} titre${state.libraryCount > 1 ? "s" : ""} indexé${state.libraryCount > 1 ? "s" : ""}` : "Bibliothèque audio");
   text("#airplay-detail", !state.airplayEnabled
     ? "Activez le récepteur dans les réglages de la station."
     : bluetooth ? "Quittez le mode Bluetooth pour écouter avec AirPlay."
     : state.demo ? `Le récepteur porte le nom « ${airplayAdvertisedName} » dans cette démonstration.`
     : `Sur le même réseau, ouvrez le Centre de contrôle de votre iPhone, touchez l’icône AirPlay de la lecture et sélectionnez « ${airplayAdvertisedName} ».`);
-  text("#scan-label", state.indexing ? "Indexation…" : "Indexer le NAS");
+  text("#scan-label", state.indexing ? "Indexation…" : "Indexer la bibliothèque");
   $$('[data-command="update"]').forEach((button) => { button.disabled = state.indexing || !state.mpdAvailable; });
   text("#setting-output", state.device);
   text("#setting-music", state.musicDirectory);
@@ -487,6 +656,8 @@ function render() {
   renderQueue();
   renderBluetooth();
   renderDlnaFolderActions();
+  renderLocalUpload();
+  if (activePage === "podcasts" && state.podcastRevision !== podcastOverviewRevision) refreshPodcastOverview();
 }
 
 async function refresh() {
@@ -539,7 +710,7 @@ async function changeBluetooth(action) {
   }
 }
 
-function resultRow(item, attrs, summary, iconName = "note") {
+function resultRow(item, attrs, summary, iconName = "note", extraControls = "") {
   const title = escape(item.title);
   return `<div class="result-row">
     <span class="result-icon" data-icon="">${icon(iconName)}</span>
@@ -547,6 +718,7 @@ function resultRow(item, attrs, summary, iconName = "note") {
     <span class="result-duration">${item.duration ? timeText(item.duration) : ""}</span>
     <button class="icon-button" type="button" ${attrs} data-mode="add" title="Ajouter" aria-label="Ajouter ${title}">${icon("plus")}</button>
     <button class="icon-button" type="button" ${attrs} data-mode="play" title="Écouter" aria-label="Écouter ${title}"${state?.bluetooth?.active ? " disabled" : ""}>${icon("play")}</button>
+    ${extraControls}
   </div>`;
 }
 
@@ -564,7 +736,7 @@ function renderLibrary() {
   rows.push(...library.rows.map((item) => resultRow(item, `data-track="${escape(item.path)}"`,
     [item.artist, item.album].filter(Boolean).join(" · "))));
   $("#library-results").innerHTML = rows.join("") || `<p class="empty-message">${library.query || library.path
-    ? "Aucun titre trouvé." : "Aucun titre indexé. Ajoutez un partage ou un serveur dans les réglages."}</p>`;
+    ? "Aucun titre trouvé." : "Aucun titre indexé."}</p>`;
   $("#library-more").hidden = !library.more;
 }
 
@@ -583,6 +755,79 @@ async function loadLibrary({ path = library.path, query = library.query, append 
     renderLibrary();
   } catch (error) {
     if (version === libraryVersion) $("#library-results").innerHTML = `<p class="empty-message">${escape(error.message)}</p>`;
+  }
+}
+
+function renderLocalUpload() {
+  $("#local-upload").hidden = !state?.localUploadAvailable;
+  $("#local-upload-unavailable").hidden = !state || state.demo || state.localUploadAvailable;
+  $("#choose-local-files").disabled = localUploadBusy;
+  if (uploadedLibraryChanged && state?.mpdAvailable && !state.indexing) {
+    uploadedLibraryChanged = false;
+    if (activePage === "library" && !dlnaBrowse.source) {
+      loadLibrary(library.query || library.path ? {} : { path: importDirectory });
+    }
+  }
+}
+
+function sendLocalFile(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const transfer = new XMLHttpRequest();
+    transfer.open("POST", `/api/library/upload?${new URLSearchParams({ name: file.name })}`);
+    transfer.setRequestHeader("Content-Type", "application/octet-stream");
+    transfer.setRequestHeader("X-Audio-Station", "1");
+    transfer.responseType = "json";
+    transfer.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) onProgress(event.loaded / event.total);
+    });
+    transfer.addEventListener("load", () => {
+      if (transfer.status === 201) { resolve(); return; }
+      const authError = transfer.status === 401 || transfer.response?.code === "password_change_required";
+      if (authError) checkSession();
+      reject(Object.assign(new Error(transfer.response?.error || "La station a refusé le fichier."), { authError }));
+    });
+    transfer.addEventListener("error", () => reject(new Error("La connexion au Pi a été interrompue.")));
+    transfer.send(file);
+  });
+}
+
+async function uploadLocalFiles(files) {
+  if (!files.length || localUploadBusy || !state?.localUploadAvailable || !canUseStation()) return;
+  const progress = $("#local-upload-progress");
+  const errors = $("#local-upload-errors");
+  errors.replaceChildren();
+  errors.hidden = true;
+  progress.max = files.length;
+  progress.value = 0;
+  progress.hidden = false;
+  localUploadBusy = true;
+  $("#local-upload-result").hidden = false;
+  renderLocalUpload();
+  let added = 0;
+  try {
+    for (const [index, file] of files.entries()) {
+      text("#local-upload-status", `Dépôt ${index + 1}/${files.length} · ${file.name}`);
+      try {
+        await sendLocalFile(file, (ratio) => { progress.value = index + ratio; });
+        added++;
+      } catch (error) {
+        const item = document.createElement("li");
+        item.textContent = `${file.name} — ${error.message}`;
+        errors.append(item);
+        errors.hidden = false;
+        if (error.authError) break;
+      }
+      progress.value = index + 1;
+    }
+  } finally {
+    localUploadBusy = false;
+    progress.hidden = true;
+    text("#local-upload-status", added ? `${added} fichier${added > 1 ? "s déposés" : " déposé"} sur le Pi.` : "Aucun fichier déposé.");
+    renderLocalUpload();
+    if (added) {
+      uploadedLibraryChanged = true;
+      refresh();
+    }
   }
 }
 
@@ -644,7 +889,7 @@ function renderDlnaLibraries() {
       `<button type="button" class="icon-button" data-add-dlna="${escape(item.id)}" title="${label} ce serveur" aria-label="${label} ${escape(item.name)}">${icon(saved ? "refresh" : "plus")}</button>`, "monitor");
   }).join("");
   const select = $("#library-source");
-  select.replaceChildren(new Option("Dossiers et partages NAS", ""), ...dlnaLibraries.map((item) => new Option(item.name, item.id)));
+  select.replaceChildren(new Option("Musique du Pi et partages NAS", ""), ...dlnaLibraries.map((item) => new Option(item.name, item.id)));
   if (dlnaBrowse.source && !dlnaLibraries.some((item) => item.id === dlnaBrowse.source)) {
     dlnaBrowse.source = "";
     dlnaRequest++;
@@ -765,6 +1010,60 @@ function loadingPodcast() {
   $("#podcast-more").hidden = true;
 }
 
+function applyPodcastOverview(result, feed) {
+  podcastOverviewRevision = result.revision;
+  const signature = JSON.stringify(result.favorites);
+  if (signature !== podcastFavoritesSignature) {
+    podcastFavoritesSignature = signature;
+    $("#podcast-favorite-list").innerHTML = result.favorites.map((show) =>
+      `<button type="button" class="result-row" data-feed="${escape(show.feed)}">
+        <span class="result-icon" data-icon="">${icon("podcast")}</span>
+        <span class="result-copy"><strong>${escape(show.title)}</strong><small>${escape(show.artist)}</small></span>
+        <span class="podcast-unread-count">${show.unread ? `${show.unread} non lu${show.unread > 1 ? "s" : ""}` : "Tout est lu"}</span>
+        ${icon("chevron")}</button>`).join("") ||
+      '<p class="empty-message">Ajoutez aux favoris les podcasts que vous souhaitez suivre.</p>';
+  }
+  if (podcast.feed === feed && podcast.data &&
+      (podcast.data.favorite !== result.favorite || podcast.data.read.join() !== result.read.join())) {
+    podcast.data = { ...podcast.data, favorite: result.favorite, read: result.read };
+    renderPodcast();
+  }
+}
+
+async function refreshPodcastOverview() {
+  if (!canUseStation() || podcastOverviewPending || podcastUpdating) return;
+  podcastOverviewPending = true;
+  const request = ++podcastOverviewRequest;
+  const feed = podcast.feed;
+  try {
+    const result = await api(`/api/podcasts/favorites?${new URLSearchParams({ url: feed })}`);
+    if (request === podcastOverviewRequest && canUseStation()) applyPodcastOverview(result, feed);
+  } catch (error) {
+    if (request === podcastOverviewRequest && !podcastFavoritesSignature && canUseStation()) {
+      $("#podcast-favorite-list").textContent = error.message;
+    }
+  } finally {
+    podcastOverviewPending = false;
+  }
+}
+
+async function changePodcastOverview(path, payload) {
+  if (!podcast.data || podcastUpdating) return;
+  const feed = podcast.feed;
+  podcastUpdating = true;
+  podcastOverviewRequest++;
+  $("#podcast-results").setAttribute("aria-busy", "true");
+  try {
+    const result = await api(`/api/podcasts/${path}`, { feed, ...payload });
+    if (canUseStation()) applyPodcastOverview(result, feed);
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    $("#podcast-results").setAttribute("aria-busy", "false");
+    podcastUpdating = false;
+  }
+}
+
 async function findPodcasts(query, country) {
   const version = ++podcastVersion;
   podcast = { feed: "", data: null, visible: 25 };
@@ -784,23 +1083,55 @@ async function findPodcasts(query, country) {
 function renderPodcast() {
   const { data, visible } = podcast;
   if (!data) return;
+  const marked = new Set(data.read);
+  const unread = data.episodes.some((episode) => !marked.has(episode.statusKey));
+  const focused = document.activeElement;
+  const focusKey = focused?.dataset.podcastRead;
+  const focusEpisode = focused?.dataset.episode;
+  const focusMode = focused?.dataset.mode;
+  const focusFavorite = focused?.hasAttribute("data-podcast-favorite");
+  const focusAll = focused?.hasAttribute("data-podcast-all");
   const rows = data.episodes.slice(0, visible).map((episode) => {
     const date = new Date(episode.date);
-    return resultRow(episode, `data-episode="${episode.key}"`, Number.isNaN(date.valueOf()) ? "" :
-      new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" }).format(date), "podcast");
+    const isRead = marked.has(episode.statusKey);
+    const status = isRead ? "Lu" : "Non lu";
+    const dateLabel = Number.isNaN(date.valueOf()) ? "" :
+      new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" }).format(date);
+    const label = isRead ? "Marquer comme non lu" : "Marquer comme lu";
+    const readButton = data.favorite ? `<button class="icon-button podcast-read-toggle" type="button"
+      data-podcast-read="${escape(episode.key)}" data-podcast-mark="${isRead ? "unread" : "read"}"
+      title="${label}" aria-label="${label} — ${escape(episode.title)}">${icon(isRead ? "read" : "unread")}</button>` : "";
+    const summary = [data.favorite ? status : "", dateLabel].filter(Boolean).join(" · ");
+    return resultRow(episode, `data-episode="${escape(episode.key)}"`, summary, "podcast", readButton);
   });
-  $("#podcast-results").innerHTML = `<div class="list-head"><h3>${escape(data.title)}</h3><p>${escape(data.artist)}</p></div>` +
+  const favoriteLabel = data.favorite ? "Retirer des favoris" : "Ajouter aux favoris";
+  $("#podcast-results").innerHTML = `<div class="list-head podcast-head">
+    <div><h3>${escape(data.title)}</h3><p>${escape(data.artist)}</p></div>
+    <div class="podcast-actions">
+      <button type="button" class="button secondary" data-podcast-favorite="${data.favorite ? "remove" : "add"}">${icon("star")}${favoriteLabel}</button>
+      ${data.favorite && data.episodes.length ? `<button type="button" class="button secondary" data-podcast-all${unread ? "" : " disabled"}>${icon("read")}Tout marquer comme lu</button>` : ""}
+    </div>
+  </div>` +
     (rows.join("") || '<p class="empty-message">Aucun épisode audio trouvé dans ce flux.</p>');
   $("#podcast-more").hidden = visible >= data.episodes.length;
+  let nextFocus;
+  if (focusKey) nextFocus = $$("[data-podcast-read]").find((button) => button.dataset.podcastRead === focusKey);
+  else if (focusEpisode) nextFocus = $$("[data-episode]").find((button) =>
+    button.dataset.episode === focusEpisode && button.dataset.mode === focusMode);
+  else if (focusFavorite || focusAll) nextFocus = $(focusAll && unread ? "[data-podcast-all]" : "[data-podcast-favorite]");
+  nextFocus?.focus({ preventScroll: true });
 }
 
 async function loadPodcast(feed) {
   const version = ++podcastVersion;
+  podcastOverviewRequest++;
+  podcast = { feed: "", data: null, visible: 25 };
   loadingPodcast();
   try {
     const data = await api(`/api/podcasts/feed?${new URLSearchParams({ url: feed })}`);
     if (version !== podcastVersion) return;
-    podcast = { feed, data, visible: 25 };
+    podcast = { feed: data.feed, data, visible: 25 };
+    applyPodcastOverview(data, data.feed);
     renderPodcast();
   } catch (error) {
     if (version === podcastVersion) $("#podcast-results").innerHTML = `<p class="empty-message">${escape(error.message)}</p>`;
@@ -816,6 +1147,103 @@ function buildServices() {
     <div class="service-buttons"><button class="button primary launch-pi" type="submit" disabled>Ouvrir sur le Pi</button>
       <button class="button secondary" type="button" data-open-here>Ouvrir ici ${icon("arrow")}</button></div>
   </form>`).join("");
+}
+
+async function transferSettings(form) {
+  if (backupBusy) return;
+  const file = form?.elements.backup.files[0];
+  if (form && !file) return;
+  backupBusy = true;
+  $("#export-settings").disabled = true;
+  $("#restore-settings-form button").disabled = true;
+  displayError("#backup-error", "");
+  try {
+    if (!file) {
+      const backup = await api("/api/settings/backup");
+      backup.appearance = readAppearance();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
+      const link = Object.assign(document.createElement("a"), {
+        href: url, download: `audio-station-reglages-${new Date().toISOString().slice(0, 10)}.json`,
+      });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
+    if (file.size > 1024 * 1024) throw new Error("Le fichier dépasse 1 Mio.");
+    let backup;
+    try { backup = JSON.parse(await file.text()); } catch { throw new Error("Le fichier JSON est illisible."); }
+    if (!backup || typeof backup !== "object" || Array.isArray(backup) ||
+        ("appearance" in backup && !validateAppearance(backup.appearance))) {
+      throw new Error("Le fichier de sauvegarde est invalide.");
+    }
+    const result = await api("/api/settings/restore", backup);
+    if (backup.appearance) setAppearance(backup.appearance);
+    form.reset();
+    settingsDirty = false;
+    await Promise.all([refresh(), detectOutputs(), requestNetwork(), requestDlna()]);
+    if (result.warnings.length) displayError("#backup-error", result.warnings.join(" "));
+    toast("Réglages restaurés.");
+  } catch (error) {
+    displayError("#backup-error", error.message);
+  } finally {
+    backupBusy = false;
+    $("#export-settings").disabled = false;
+    $("#restore-settings-form button").disabled = false;
+  }
+}
+
+async function scanStations() {
+  const button = $("#scan-stations");
+  const status = $("#station-discovery-status");
+  button.disabled = true;
+  status.hidden = false;
+  status.textContent = "Recherche sur le réseau…";
+  $("#station-peers").replaceChildren();
+  try {
+    const peers = await api("/api/stations");
+    if (!canUseStation()) return;
+    for (const { name, address, port, version } of peers) {
+      const row = document.createElement("li");
+      const link = document.createElement("a");
+      const detail = document.createElement("span");
+      link.href = `http://${address}:${port}/`;
+      link.textContent = name;
+      detail.textContent = [`${address}:${port}`, version ? `v${version}` : ""].filter(Boolean).join(" · ");
+      row.append(link, detail);
+      $("#station-peers").append(row);
+    }
+    status.textContent = peers.length ? "" : "Aucune autre station détectée.";
+    status.hidden = Boolean(peers.length);
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function configureMcp(action) {
+  if (mcpBusy) return;
+  mcpBusy = true;
+  $("#mcp-rotate").disabled = $("#mcp-disable").disabled = true;
+  try {
+    const result = await api("/api/mcp", action ? { action } : undefined);
+    if (!canUseStation()) return;
+    $("#mcp-settings").hidden = !result.available;
+    $("#mcp-address").value = `${location.origin}/mcp`;
+    text("#mcp-state", result.enabled ? "Accès MCP activé." : "Accès MCP désactivé.");
+    text("#mcp-rotate", result.enabled ? "Régénérer le jeton" : "Créer un jeton");
+    $("#mcp-disable").hidden = !result.enabled;
+    if (action) {
+      $("#mcp-token").value = result.token || "";
+      $("#mcp-token-field").hidden = !result.token;
+      if (result.token) $("#mcp-token").select();
+    }
+  } catch (error) {
+    if (action) toast(error.message, true);
+  } finally {
+    mcpBusy = false;
+    $("#mcp-rotate").disabled = $("#mcp-disable").disabled = false;
+  }
 }
 
 function navigate() {
@@ -836,11 +1264,17 @@ function navigate() {
     requestDlna();
     openLibrary(dlnaBrowse.source);
   }
+  if (page === "podcasts") refreshPodcastOverview();
   if (page === "settings") {
     detectOutputs();
     inspectUpdate();
     requestNetwork();
     requestDlna();
+    configureMcp();
+    $("#backup-settings").hidden = $("#station-discovery-settings").hidden = Boolean(session?.demo);
+  } else {
+    $("#mcp-token").value = "";
+    $("#mcp-token-field").hidden = true;
   }
 }
 
@@ -890,6 +1324,9 @@ document.addEventListener("click", (event) => {
     { source: dlnaBrowse.source, id: data.dlnaTrack, immediate: data.mode === "play" },
     data.mode === "add" ? "Titre ajouté à la file." : "");
   if (data.feed) loadPodcast(data.feed);
+  if (data.podcastFavorite) changePodcastOverview("favorites", { enabled: data.podcastFavorite === "add" });
+  if ("podcastAll" in data) changePodcastOverview("status", { read: true });
+  if (data.podcastRead) changePodcastOverview("status", { key: data.podcastRead, read: data.podcastMark === "read" });
   if (data.episode) change("/api/podcasts/play", { feed: podcast.feed, key: data.episode, immediate: data.mode === "play" },
     data.mode === "add" ? "Épisode ajouté à la file." : "");
   if ("externalClose" in data) change("/api/external", { provider: "close" });
@@ -910,7 +1347,58 @@ $("#library-search").addEventListener("submit", (event) => {
   event.preventDefault();
   loadLibrary({ query: event.currentTarget.elements.query.value.trim() });
 });
+$("#queue").addEventListener("pointerdown", (event) => {
+  const handle = event.target.closest("[data-move-id]");
+  if (!handle || event.button !== 0 || queueDrag || movingQueue || queuePageLoading) return;
+  handle.setPointerCapture(event.pointerId);
+  const row = handle.closest("[data-queue-id]");
+  row.classList.add("dragging");
+  queueDrag = { row, pointer: event.pointerId, frame: 0 };
+});
+$("#queue").addEventListener("pointermove", (event) => {
+  if (!queueDrag || queueDrag.pointer !== event.pointerId) return;
+  cancelAnimationFrame(queueDrag.frame);
+  queueDrag.x = event.clientX;
+  queueDrag.y = event.clientY;
+  queueDragPosition();
+});
+$("#queue").addEventListener("pointerup", (event) => finishQueueDrag(event, true));
+$("#queue").addEventListener("pointercancel", (event) => finishQueueDrag(event));
+$("#queue").addEventListener("lostpointercapture", (event) => finishQueueDrag(event));
+$("#queue").addEventListener("keydown", (event) => {
+  const handle = event.target.closest("[data-move-id]");
+  if (!handle || !["ArrowUp", "ArrowDown"].includes(event.key) || !state) return;
+  event.preventDefault();
+  const id = Number(handle.dataset.moveId);
+  const queue = visibleQueue();
+  const index = queue.findIndex((item) => item.id === id);
+  const after = event.key === "ArrowDown";
+  const target = queue[index + (after ? 1 : -1)];
+  if (index >= 0 && target) moveQueue(id, target.id, after);
+});
+$("#queue-more").addEventListener("click", () => loadMoreQueue(true));
 $("#library-more").addEventListener("click", () => loadLibrary({ append: true }));
+$("#choose-local-files").addEventListener("click", () => $("#local-files").click());
+$("#local-files").addEventListener("change", (event) => {
+  const files = [...event.currentTarget.files];
+  event.currentTarget.value = "";
+  uploadLocalFiles(files);
+});
+const uploadArea = $("#local-upload");
+uploadArea.addEventListener("dragover", (event) => {
+  if (!event.dataTransfer?.types.includes("Files")) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = localUploadBusy ? "none" : "copy";
+  uploadArea.classList.toggle("is-over", !localUploadBusy);
+});
+uploadArea.addEventListener("dragleave", (event) => {
+  if (!uploadArea.contains(event.relatedTarget)) uploadArea.classList.remove("is-over");
+});
+uploadArea.addEventListener("drop", (event) => {
+  event.preventDefault();
+  uploadArea.classList.remove("is-over");
+  uploadLocalFiles([...event.dataTransfer.files]);
+});
 $("#library-source").addEventListener("change", (event) => openLibrary(event.target.value));
 $("#dlna-more").addEventListener("click", () => loadDlna(dlnaBrowse.trail, true));
 $("#discover-dlna").addEventListener("click", () => requestDlna({ action: "discover" }));
@@ -991,6 +1479,14 @@ $("#podcast-more").addEventListener("click", () => {
   renderPodcast();
 });
 $("#settings-form").addEventListener("input", () => { settingsDirty = true; });
+$("#export-settings").addEventListener("click", () => transferSettings());
+$("#restore-settings-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  transferSettings(event.currentTarget);
+});
+$("#scan-stations").addEventListener("click", scanStations);
+$("#mcp-rotate").addEventListener("click", () => configureMcp("rotate"));
+$("#mcp-disable").addEventListener("click", () => configureMcp("disable"));
 $("#settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const fields = event.currentTarget.elements;
@@ -1025,8 +1521,20 @@ for (const id of ["seek", "volume"]) {
   range.addEventListener("blur", () => editing.delete(id));
 }
 $("#artwork").addEventListener("error", (event) => { event.currentTarget.hidden = true; });
+$("#appearance-form").addEventListener("change", (event) => {
+  const { mode, palette } = event.currentTarget.elements;
+  setAppearance({ mode: mode.value, palette: palette.value });
+});
+systemAppearance?.addEventListener("change", () => { if (appearance.mode === "system") renderAppearance(); });
+window.addEventListener("storage", (event) => {
+  if (event.key === appearanceKey || event.key === null) {
+    appearance = loadAppearance();
+    renderAppearance();
+  }
+});
 window.addEventListener("hashchange", () => { if (canUseStation()) navigate(); });
 $$("[data-icon]").forEach((node) => { if (icons[node.dataset.icon]) node.innerHTML = icon(node.dataset.icon); });
+renderAppearance();
 buildServices();
 checkSession();
 setInterval(refresh, 1800);

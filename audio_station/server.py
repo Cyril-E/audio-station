@@ -1,6 +1,5 @@
 import argparse
 import contextlib
-import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -13,15 +12,19 @@ import signal
 import socketserver
 import tempfile
 import threading
+import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import podcasts
+from . import backups, podcasts
 from .auth import Authentication, AuthError, USERNAME, session_cookie, session_token
 from .demo import DemoStation
+from .discovery import StationDiscovery, local_address
 from .dlna import DlnaError, DlnaLibraries, open_media
+from .mcp import Mcp, dlna_entry
+from .local_music import LocalMusicError
 from .mpd import MpdError
-from .nas import redact_storage_message
-from .station import Station, StationError, flag, integer, station_name
+from .nas import NetworkLibraryError, redact_storage_message
+from .station import QUEUE_LIMIT, QUEUE_PAGE, Station, StationError, flag, integer, read_json, save_json, station_name
 from .updates import UpdateError, current_version, request_update, update_status
 
 
@@ -30,11 +33,6 @@ WEB = Path(__file__).with_name("web").resolve()
 STREAM_ID = re.compile(r"/stream/([a-f0-9]{32})")
 RANGE = re.compile(r"bytes=(?:\d+-\d*|-\d+)")
 MAX_BODY = 12 * 1024
-
-
-def _dlna_entry(source, track):
-    key = hashlib.sha256(f"dlna\0{source}\0{track['id']}".encode()).hexdigest()[:32]
-    return dict(track, key=key, source="dlna")
 
 
 class HookHandler(socketserver.StreamRequestHandler):
@@ -64,6 +62,33 @@ class Server(ThreadingHTTPServer):
         self.state_dir = None if self.demo else station.state_dir
         self.dlna = None if self.demo else DlnaLibraries(self.state_dir)
         self.version = current_version()
+        self.discovery = StationDiscovery(self.state_dir)
+        self.mcp = Mcp(station, self.dlna, self.state_dir, self.version)
+        self.podcast_library = podcasts.PodcastLibrary(self.state_dir, read_json, save_json)
+        self._podcast_track = None
+        self._podcast_check = 0
+
+    def announce(self):
+        if self.server_address[0] not in ("127.0.0.1", "::1"):
+            self.discovery.announce(self.station.preferences["name"], self.server_port, self.version)
+
+    def observe_podcasts(self):
+        if not self.podcast_library.has_favorites():
+            self._podcast_track = None
+            return
+        now = time.monotonic()
+        if now < self._podcast_check:
+            return
+        self._podcast_check = now + 1
+        try:
+            identifier, episode = self.station.podcast_playback(self._podcast_track)
+            if episode:
+                self.podcast_library.mark_playing(episode)
+            self._podcast_track = identifier
+        except MpdError:
+            LOG.debug("Le lecteur est indisponible pour le suivi des podcasts.")
+        except OSError:
+            LOG.debug("Impossible d’actualiser le suivi des podcasts.", exc_info=True)
 
 
 class Request(BaseHTTPRequestHandler):
@@ -111,7 +136,8 @@ class Request(BaseHTTPRequestHandler):
         return auth.status(token)
 
     def _state(self):
-        return {**self.server.station.snapshot(), "version": self.server.version}
+        return {**self.server.station.snapshot(), "version": self.server.version,
+                "podcastRevision": self.server.podcast_library.revision}
 
     def _authorize(self):
         status = self._auth_status()
@@ -184,11 +210,32 @@ class Request(BaseHTTPRequestHandler):
             mime += "; charset=utf-8"
         self._send(200, file.read_bytes(), mime)
 
+    def _upload_music(self, parsed):
+        self.close_connection = True
+        if self.server.demo:
+            raise StationError("Le dépôt de morceaux est disponible sur le Pi.", 409)
+        if self.headers.get_content_type() != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
+            raise StationError("Envoyez un fichier audio avec une taille connue.", 415)
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,12}", lengths[0]):
+            raise StationError("La taille du fichier est requise.", 411)
+        names = parse_qs(parsed.query, max_num_fields=2, keep_blank_values=True).get("name", [])
+        if len(names) != 1:
+            raise StationError("Le nom du fichier est requis.")
+        try:
+            name = self.server.station.local_music.receive(self.rfile, names[0], int(lengths[0]))
+        except LocalMusicError as error:
+            raise StationError(str(error), error.status) from error
+        self._json({"name": name}, 201)
+
     def _get(self):
         parsed = urlsplit(self.path)
         station = self.server.station
         if match := STREAM_ID.fullmatch(parsed.path):
             self._stream(match[1])
+            return
+        if parsed.path == "/mcp":
+            self._mcp()
             return
         if not parsed.path.startswith("/api/"):
             self._static(parsed.path)
@@ -204,10 +251,22 @@ class Request(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/state":
             self._json(self._state())
+        elif parsed.path == "/api/player/queue":
+            offset = integer(int(param("offset", "0")), 0, QUEUE_LIMIT)
+            count = integer(int(param("count", str(QUEUE_PAGE))), 1, QUEUE_LIMIT)
+            self._json(station.queue_window(offset, count))
         elif parsed.path == "/api/outputs":
             self._json(station.outputs())
         elif parsed.path == "/api/update":
             self._json(update_status(self.server.state_dir, demo=self.server.demo))
+        elif parsed.path == "/api/mcp":
+            self._json(self.server.mcp.status())
+        elif parsed.path == "/api/stations":
+            self._json(self.server.discovery.scan())
+        elif parsed.path == "/api/settings/backup":
+            if self.server.demo:
+                raise StationError("La sauvegarde est disponible sur le Pi.", 409)
+            self._json(backups.create(station, self.server.dlna))
         elif parsed.path == "/api/library":
             offset = integer(int(param("offset", "0")), 0, 10**6)
             self._json(station.library(param("path"), param("q").strip()[:120], offset))
@@ -222,11 +281,10 @@ class Request(BaseHTTPRequestHandler):
             self._json(self.server.dlna.browse(param("source"), param("id", "0"), offset))
         elif parsed.path == "/api/podcasts/search":
             self._json(podcasts.search(param("q"), param("country", "FR").upper()))
+        elif parsed.path == "/api/podcasts/favorites":
+            self._json(self.server.podcast_library.overview(param("url")))
         elif parsed.path == "/api/podcasts/feed":
-            feed = podcasts.feed(param("url"))
-            entries = [{key: value for key, value in episode.items() if key != "media"}
-                       for episode in feed["episodes"]]
-            self._json(dict(feed, episodes=entries))
+            self._json(self.server.podcast_library.browse(param("url")))
         elif art := re.fullmatch(r"/api/art/([0-9]{1,10})", parsed.path):
             image = station.artwork(int(art[1]))
             if image and image.startswith(b"\xff\xd8\xff"):
@@ -240,7 +298,39 @@ class Request(BaseHTTPRequestHandler):
         else:
             self._json({"error": "Adresse inconnue."}, 404)
 
+    def _mcp(self):
+        if self.headers.get("Origin") is not None or not local_address(self.client_address[0]):
+            self._json({"error": "Accès MCP réservé aux clients du réseau local."}, 403)
+            return
+        if not self.server.mcp.authorized(self.headers.get("Authorization")):
+            self._json({"error": "Jeton MCP requis."}, 401, {"WWW-Authenticate": 'Bearer realm="Audio Station"'})
+            return
+        if self.command != "POST":
+            self._json({"error": "Ce serveur MCP répond aux requêtes POST."}, 405, {"Allow": "POST"})
+            return
+        if self.headers.get_content_type() != "application/json":
+            self._json({"error": "Envoyez une requête MCP JSON."}, 415)
+            return
+        length = int(self.headers.get("Content-Length", 0))
+        if not 0 < length <= MAX_BODY:
+            self._json({"error": "Requête MCP vide ou trop volumineuse."}, 413)
+            return
+        try:
+            data = json.loads(self.rfile.read(length))
+        except (UnicodeError, json.JSONDecodeError, RecursionError):
+            self._json({"jsonrpc": "2.0", "id": None,
+                        "error": {"code": -32700, "message": "JSON invalide."}}, 400)
+            return
+        status, answer = self.server.mcp.dispatch(data, self.headers)
+        if answer is None:
+            self._send(status, b"")
+        else:
+            self._json(answer, status)
+
     def _post(self):
+        if self.path == "/mcp":
+            self._mcp()
+            return
         origin = self.headers.get("Origin")
         host = self.headers.get("Host", "").lower()
         if (self.headers.get("X-Audio-Station") != "1"
@@ -251,11 +341,16 @@ class Request(BaseHTTPRequestHandler):
         auth_action = self.path in ("/api/auth/login", "/api/auth/password", "/api/auth/remember", "/api/auth/logout")
         if not auth_action:
             self._authorize()
+        parsed = urlsplit(self.path)
+        if parsed.path == "/api/library/upload":
+            self._upload_music(parsed)
+            return
         if self.headers.get_content_type() != "application/json":
             self._json({"error": "Envoyez une commande JSON."}, 415)
             return
         length = int(self.headers.get("Content-Length", 0))
-        if not 0 < length <= MAX_BODY:
+        maximum = backups.MAX_BACKUP_SIZE if self.path == "/api/settings/restore" else MAX_BODY
+        if not 0 < length <= maximum:
             self._json({"error": "Commande vide ou trop volumineuse."}, 413)
             return
         data = json.loads(self.rfile.read(length))
@@ -269,6 +364,17 @@ class Request(BaseHTTPRequestHandler):
             station.player_action(data)
         elif self.path == "/api/settings":
             station.settings(data)
+            self.server.announce()
+        elif self.path == "/api/settings/restore":
+            if self.server.demo:
+                raise StationError("La restauration est disponible sur le Pi.", 409)
+            result = backups.restore(station, self.server.dlna, data)
+            self.server.announce()
+            self._json(result)
+            return
+        elif self.path == "/api/mcp":
+            self._json(self.server.mcp.configure(data.get("action")))
+            return
         elif self.path == "/api/external":
             station.external_action(data)
         elif self.path == "/api/bluetooth":
@@ -306,15 +412,20 @@ class Request(BaseHTTPRequestHandler):
             source, item = data.get("source"), data.get("id")
             if self.path == "/api/dlna/folder":
                 tracks = dlna.folder_tracks(source, item)
-                added = station.play_folder([_dlna_entry(source, track) for track in tracks], immediate)
+                added = station.play_folder([dlna_entry(source, track) for track in tracks], immediate)
                 self._json({**self._state(), "added": added})
                 return
             track = dlna.track(source, item)
-            station.play_episode(_dlna_entry(source, track), immediate)
+            station.play_episode(dlna_entry(source, track), immediate)
+        elif self.path == "/api/podcasts/favorites":
+            self._json(self.server.podcast_library.set_favorite(data.get("feed"), flag(data.get("enabled"))))
+            return
+        elif self.path == "/api/podcasts/status":
+            self._json(self.server.podcast_library.set_read(data.get("feed"), data.get("key"), flag(data.get("read"))))
+            return
         elif self.path == "/api/podcasts/play":
             immediate = flag(data.get("immediate"))
-            feed = podcasts.feed(data.get("feed", ""))
-            episode = next((entry for entry in feed["episodes"] if entry["key"] == data.get("key")), None)
+            episode = self.server.podcast_library.queued_episode(data.get("feed"), data.get("key"))
             if episode is None:
                 raise StationError("Cet épisode ne figure plus dans le flux.", 404)
             station.play_episode(episode, immediate)
@@ -334,6 +445,8 @@ class Request(BaseHTTPRequestHandler):
         except UpdateError as error:
             self._json({"error": str(error)}, 409)
         except StationError as error:
+            self._json({"error": str(error)}, error.status)
+        except NetworkLibraryError as error:
             self._json({"error": str(error)}, error.status)
         except (podcasts.PodcastError, DlnaError) as error:
             self._json({"error": str(error)}, 422)
@@ -406,15 +519,16 @@ def main():
         auth = Authentication(args.state) if authenticate else None
         server = resources.enter_context(Server((args.host, args.port), station, auth))
         station.port = server.server_port
+        server.announce()
+        resources.callback(server.discovery.close)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         resources.callback(server.shutdown)
         LOG.info("Audio Station écoute sur http://%s:%s", args.host, station.port)
-        if args.demo:
-            stop.wait()
-        else:
-            while not stop.is_set():
+        while not stop.is_set():
+            if not args.demo:
                 station.maintain()
-                stop.wait(0.5)
+            server.observe_podcasts()
+            stop.wait(0.5)
 
 
 if __name__ == "__main__":

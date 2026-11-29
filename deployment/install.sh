@@ -84,7 +84,7 @@ if ((bluetooth)) && [[ ! -f $bluealsa_override ]]; then
     done
 fi
 
-packages=(python3 mpd shairport-sync avahi-daemon alsa-utils cifs-utils nfs-common acl)
+packages=(python3 mpd shairport-sync avahi-daemon avahi-utils alsa-utils cifs-utils nfs-common acl)
 if [[ -n $desktop_user ]]; then
     packages+=(chromium pulseaudio-utils)
 fi
@@ -170,6 +170,15 @@ fi
 if [[ -z $desktop_user ]] && ! id audio-station >/dev/null 2>&1; then
     useradd --system --user-group --home-dir /var/lib/audio-station --shell /usr/sbin/nologin audio-station
 fi
+imports=/srv/audio-station/music/audio-station-imports
+case $(findmnt --noheadings --output FSTYPE --target /srv/audio-station/music) in
+    autofs|cifs|smb3|nfs|nfs4|9p|ceph|fuse.glusterfs|fuse.sshfs) ;;
+    *)
+        if [[ ! -e $imports && ! -L $imports ]]; then
+            library_user=${desktop_user:-audio-station}
+            install -d -m 0700 -o "$library_user" -g "$(id -gn "$library_user")" "$imports"
+        fi ;;
+esac
 spool=/var/spool/audio-station-updates
 install -d -o root -g root -m 0700 "$spool"
 setfacl -b "$spool"

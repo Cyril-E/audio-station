@@ -43,6 +43,7 @@ def track(record):
         "id": int(record["id"]) if "id" in record else None,
         "title": record.get("title") or Path(path).stem,
         "artist": record.get("artist", ""),
+        "albumArtist": record.get("albumartist", ""),
         "album": record.get("album", ""),
         "duration": seconds(record.get("duration", record.get("time"))),
         "source": "nas",

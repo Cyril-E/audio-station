@@ -6,9 +6,10 @@ Lecteur réseau pour les enceintes reliées à un Raspberry Pi. L’iPhone peut 
 | --- | --- |
 | AirPlay | Récepteur Shairport Sync. Sélectionnez le nom AirPlay configuré depuis un iPhone, un iPad ou un Mac. |
 | Bluetooth | Récepteur audio A2DP pour les téléphones, tablettes et ordinateurs compatibles. Activez le mode Bluetooth depuis l’interface en mode Lite. |
+| Bibliothèque locale | Déposez vos fichiers audio depuis le navigateur pour les stocker et les écouter sur le Pi. |
 | Bibliothèque NAS | Ajoutez vos partages SMB ou NFS par adresse depuis les réglages. MPD indexe les fichiers pour la recherche et la lecture. |
 | DLNA / UPnP | Détectez et ajoutez les serveurs multimédias du réseau local, puis parcourez leurs dossiers et écoutez leurs fichiers audio. |
-| Apple Podcasts | Recherche dans le catalogue Apple et lecture des épisodes publics depuis le flux RSS de l’éditeur. Vous pouvez aussi ouvrir un flux RSS directement. |
+| Apple Podcasts | Recherche dans le catalogue Apple et écoute depuis le flux RSS de l’éditeur, avec favoris et suivi des épisodes non lus. |
 | YouTube et YouTube Music | Lecteurs officiels dans Chromium sur le Pi en mode Desktop. Ouvrez le service ou collez un lien de playlist. Les listes privées demandent une connexion dans Chromium. |
 | Apple Music | Lecteur web officiel en mode Desktop. La lecture du catalogue nécessite un abonnement et dépend de la prise en charge du contenu protégé par Chromium sur ce Pi. |
 
@@ -23,6 +24,8 @@ curl -fsSL https://raw.githubusercontent.com/Cyril-E/audio-station/main/deployme
 ```
 
 Le compte initial est `station`. Le mot de passe de démarrage est généré pour chaque Pi et doit être remplacé lors de la première connexion. Le guide décrit les variantes Bluetooth et Desktop, la sélection de la sortie audio, le montage du NAS et les mises à jour. [Guide d’installation](docs/installation.md), [versions publiées](https://github.com/Cyril-E/audio-station/releases).
+
+Le serveur MCP permet à un agent IA du réseau local de rechercher des morceaux, de lancer un album et de piloter la lecture. [Connexion d’un agent MCP](docs/installation.md#pilotage-par-un-agent-ia).
 
 ## Aperçu sur le Mac
 
