@@ -5,6 +5,7 @@ const icons = {
   home: '<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
   library: '<path d="M3 5h7l2 3h9v12H3z"/><path d="M7 13h10m-10 3h6"/>',
   podcast: '<circle cx="12" cy="10" r="2"/><path d="M8 15a6 6 0 1 1 8 0m-9 4a10 10 0 1 1 10 0"/><path d="m10 15 1 6h2l1-6z"/>',
+  radio: '<path d="m5 7 12-4"/><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M7 11h10m-4 5h4"/><circle cx="8" cy="16" r="1"/>',
   star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9z"/>',
   read: '<path d="m5 12 4 4 10-10"/>',
   unread: '<circle cx="12" cy="12" r="4.5"/>',
@@ -100,6 +101,7 @@ const pages = {
   overview: ["À l’écoute", "Pilotez la musique de votre pièce."],
   library: ["Bibliothèques", "Parcourez vos dossiers et serveurs audio."],
   podcasts: ["Podcasts", "Trouvez une émission et écoutez-la sur la station."],
+  radios: ["Radios", "Écoutez des stations en direct sur le Raspberry Pi."],
   services: ["Services", "Ouvrez vos playlists dans les lecteurs officiels."],
   settings: ["Réglages", "Configurez cette station audio."],
 };
@@ -132,6 +134,15 @@ let podcastOverviewRevision = null;
 let podcastOverviewPending = false;
 let podcastUpdating = false;
 let podcastFavoritesSignature = "";
+let radioFavorites = [];
+let radioResults = [];
+let radioSearchRequest = 0;
+let radioFavoritesRequest = 0;
+let radioPlayRequest = 0;
+let radioLoaded = false;
+let radioLoading = false;
+let radioSaving = false;
+let radioPlaying = false;
 let networkLibraries = [];
 let dlnaLibraries = [];
 let discoveredDlna = [];
@@ -235,6 +246,7 @@ function applySession(result) {
     $("#podcast-favorite-list").replaceChildren();
     $("#podcast-results").innerHTML = '<p class="empty-message">Recherchez une émission ou ouvrez son flux RSS pour afficher les épisodes.</p>';
     $("#podcast-more").hidden = true;
+    resetRadios();
     dlnaRequest++;
     dlnaBrowse = { source: "", trail: [{ id: "0", name: "Bibliothèque" }], rows: [], nextOffset: null };
     $("#network-library-form [name=password]").value = "";
@@ -382,13 +394,15 @@ function renderMiniPlayer(current, playback, locked) {
 
   const title = $("#mini-title");
   const artist = $("#mini-artist");
-  for (const [node, label] of [[title, current.title], [artist, current.artist || ""]]) {
+  const radioSubtitle = { playing: "Radio en direct", paused: "Radio en pause" }[playback];
+  const subtitle = current.source === "radio" ? radioSubtitle : current.artist || "";
+  for (const [node, label] of [[title, current.title], [artist, subtitle]]) {
     if (node.textContent !== label) {
       node.textContent = label;
       node.title = label;
     }
   }
-  artist.hidden = !current.artist;
+  artist.hidden = !subtitle;
 
   const progress = $("#mini-progress");
   progress.hidden = !(current.duration > 0);
@@ -416,11 +430,11 @@ function renderPlayer() {
   }[source];
   const locked = Boolean(remote);
   const playing = playback === "playing";
-  const tag = remote?.tag || { nas: "Bibliothèque réseau", local: "Musique du Pi", podcast: "Podcast", dlna: "Serveur DLNA" }[source] || "Lecteur audio";
-  const sourceIcon = remote?.icon || (source === "podcast" ? "podcast" : "disc");
+  const tag = remote?.tag || { nas: "Bibliothèque réseau", local: "Musique du Pi", podcast: "Podcast", dlna: "Serveur DLNA", radio: "Radio" }[source] || "Lecteur audio";
+  const sourceIcon = remote?.icon || { podcast: "podcast", radio: "radio" }[source] || "disc";
   text("#now-source > span:last-child", tag);
   $("#now-source > span:first-child").innerHTML = icon(sourceIcon);
-  text("#now-status", remote?.status || { playing: "En lecture", paused: "En pause", idle: "" }[playback]);
+  text("#now-status", remote?.status || { playing: source === "radio" ? "En direct" : "En lecture", paused: "En pause", idle: "" }[playback]);
   text("#now-album", current?.album || "");
   text("#now-title", remote?.title || current?.title || "Rien en lecture");
   text("#now-artist", remote ? `Pilotez la lecture et le volume depuis ${remote.device}.` :
@@ -441,6 +455,7 @@ function renderPlayer() {
 
   const seek = $("#seek");
   const duration = current?.duration || 0;
+  $("#timeline").hidden = source === "radio";
   seek.disabled = !duration || locked || !mpdAvailable;
   if (!editing.has("seek")) {
     seek.max = String(Math.ceil(duration) || 100);
@@ -519,15 +534,17 @@ function renderQueue() {
     const focusedHandle = document.activeElement?.dataset.moveId;
     $("#queue").innerHTML = queue.map((item, index) => {
       const playing = item.id === current?.id;
+      const description = item.source === "radio" ? "Radio" : item.artist ||
+        { podcast: "Podcast", dlna: "Serveur DLNA", local: "Bibliothèque locale" }[item.source] || "Bibliothèque NAS";
       const cover = demo && index === 0 && item.source === "nas" ? '<img src="/assets/demo-cover.jpg" alt="">' :
-        icon(item.source === "podcast" ? "podcast" : "note");
+        icon({ podcast: "podcast", radio: "radio" }[item.source] || "note");
       const handle = canReorder ? `<button type="button" class="icon-button queue-handle" data-move-id="${item.id}"
         aria-label="Déplacer ${escape(item.title)}" aria-describedby="queue-reorder-hint" aria-keyshortcuts="ArrowUp ArrowDown"
         title="Déplacer le titre">${icon("grip")}</button>` : "";
       return `<li class="queue-row${playing ? " current" : ""}" data-queue-id="${item.id}">${handle}
         <button type="button" class="queue-play" data-play-id="${item.id}" aria-label="Lire ${escape(item.title)}"${locked || !state.mpdAvailable ? " disabled" : ""}>
           <span class="queue-art preview-${index % 4}">${cover}</span>
-          <span class="queue-info"><strong>${escape(item.title)}</strong><small>${escape(item.artist || { podcast: "Podcast", dlna: "Serveur DLNA", local: "Bibliothèque locale" }[item.source] || "Bibliothèque NAS")}</small></span>
+          <span class="queue-info"><strong>${escape(item.title)}</strong><small>${escape(description)}</small></span>
           <span class="queue-duration">${item.duration ? timeText(item.duration) : ""}</span>
         </button>
         <button type="button" class="icon-button queue-remove" data-remove-id="${item.id}" aria-label="Retirer ${escape(item.title)}" title="Retirer de la file">${icon("close")}</button>
@@ -670,6 +687,7 @@ function render() {
   renderBluetooth();
   renderDlnaFolderActions();
   renderLocalUpload();
+  if (activePage === "radios") renderRadioControls();
   if (activePage === "podcasts" && state.podcastRevision !== podcastOverviewRevision) refreshPodcastOverview();
 }
 
@@ -1151,6 +1169,135 @@ async function loadPodcast(feed) {
   }
 }
 
+function renderRadioControls() {
+  const canPlay = state?.mpdAvailable && !isRemoteSource(state.source) && !radioPlaying;
+  $$("[data-radio-play]").forEach((button) => { button.disabled = !canPlay; });
+  $$("[data-radio-favorite], #radio-custom button[type=submit]").forEach((button) => { button.disabled = radioSaving; });
+}
+
+function renderRadios() {
+  const favorites = new Set(radioFavorites.map((station) => station.id));
+  const focused = document.activeElement;
+  const focusId = focused?.dataset.radioFavorite;
+  const focusList = focused?.closest("#radio-favorite-list, #radio-results");
+  const row = (station) => {
+    const id = escape(station.id);
+    const name = escape(station.name);
+    const favorite = favorites.has(station.id);
+    const label = favorite ? "Retirer " + name + " des favoris" : "Ajouter " + name + " aux favoris";
+    const bitrate = station.bitrate > 0 ? station.bitrate + " kbit/s" : "";
+    const detail = [station.country || station.countryCode, station.codec, bitrate].filter(Boolean).join(" · ");
+    return `<div class="result-row">
+      <span class="result-icon">${icon("radio")}</span>
+      <span class="result-copy"><strong>${name}</strong><small>${escape(detail)}</small></span>
+      <button class="icon-button radio-favorite" type="button" data-radio-favorite="${id}" aria-pressed="${favorite}"
+        title="${label}" aria-label="${label}">${icon("star")}</button>
+      <button class="icon-button" type="button" data-radio-play="${id}" title="Écouter" aria-label="Écouter ${name}">${icon("play")}</button>
+    </div>`;
+  };
+  $("#radio-favorite-list").innerHTML = radioFavorites.map(row).join("");
+  $("#radio-results").innerHTML = radioResults.map(row).join("");
+  renderRadioControls();
+  if (focusId && focusList) {
+    const next = [...focusList.querySelectorAll("[data-radio-favorite]")].find((button) => button.dataset.radioFavorite === focusId);
+    (next || $("#radio-search input")).focus({ preventScroll: true });
+  }
+}
+
+function resetRadios() {
+  radioSearchRequest++;
+  radioFavoritesRequest++;
+  radioPlayRequest++;
+  radioFavorites = radioResults = [];
+  radioLoaded = radioLoading = radioSaving = radioPlaying = false;
+  $("#radio-search").reset();
+  $("#radio-custom").reset();
+  $("#radio-custom").closest("details").open = false;
+  $("#radio-results").removeAttribute("aria-busy");
+  displayError("#radio-favorites-status", "Aucune radio en favori.");
+  displayError("#radio-search-status", "");
+  renderRadios();
+}
+
+async function loadRadioFavorites() {
+  if (radioSaving) return;
+  const request = ++radioFavoritesRequest;
+  try {
+    const favorites = await api("/api/radios");
+    if (request !== radioFavoritesRequest || !canUseStation()) return;
+    radioFavorites = favorites;
+    displayError("#radio-favorites-status", favorites.length ? "" : "Aucune radio en favori.");
+    renderRadios();
+  } catch (error) {
+    if (request === radioFavoritesRequest && canUseStation()) displayError("#radio-favorites-status", error.message);
+  }
+}
+
+async function searchRadios() {
+  const { query, country } = $("#radio-search").elements;
+  const request = ++radioSearchRequest;
+  radioLoading = true;
+  radioResults = [];
+  $("#radio-results").setAttribute("aria-busy", "true");
+  renderRadios();
+  displayError("#radio-search-status", "Recherche des radios…");
+  try {
+    const params = new URLSearchParams({ q: query.value.trim(), country: country.value });
+    const results = await api("/api/radios/search?" + params);
+    if (request !== radioSearchRequest || !canUseStation()) return;
+    radioResults = results;
+    radioLoaded = true;
+    displayError("#radio-search-status", results.length ? "" : "Aucune radio trouvée.");
+    renderRadios();
+  } catch (error) {
+    if (request === radioSearchRequest && canUseStation()) displayError("#radio-search-status", error.message);
+  } finally {
+    if (request === radioSearchRequest) {
+      radioLoading = false;
+      $("#radio-results").removeAttribute("aria-busy");
+    }
+  }
+}
+
+async function saveRadioFavorite(data) {
+  if (radioSaving || !canUseStation()) return false;
+  const request = ++radioFavoritesRequest;
+  radioSaving = true;
+  renderRadioControls();
+  try {
+    const favorites = await api("/api/radios", data);
+    if (request !== radioFavoritesRequest || !canUseStation()) return false;
+    radioFavorites = favorites;
+    displayError("#radio-favorites-status", favorites.length ? "" : "Aucune radio en favori.");
+    renderRadios();
+    toast(data.action === "remove" ? "Radio retirée des favoris." : "Radio ajoutée aux favoris.");
+    return true;
+  } catch (error) {
+    if (request === radioFavoritesRequest && canUseStation()) toast(error.message, true);
+    return false;
+  } finally {
+    if (request === radioFavoritesRequest) {
+      radioSaving = false;
+      renderRadioControls();
+    }
+  }
+}
+
+async function playRadio(id) {
+  if (radioPlaying || !canUseStation()) return;
+  const request = ++radioPlayRequest;
+  radioPlaying = true;
+  renderRadioControls();
+  try {
+    await change("/api/radios/play", { id });
+  } finally {
+    if (request === radioPlayRequest) {
+      radioPlaying = false;
+      renderRadioControls();
+    }
+  }
+}
+
 function buildServices() {
   $("#service-grid").innerHTML = Object.entries(providers).map(([id, service]) => `<form class="service-card panel" data-provider="${id}">
     <span class="source-icon ${service.tint}" data-icon="">${icon(service.icon)}</span>
@@ -1426,6 +1573,10 @@ function navigate() {
     openLibrary(dlnaBrowse.source);
   }
   if (page === "podcasts") refreshPodcastOverview();
+  if (page === "radios") {
+    loadRadioFavorites();
+    if (!radioLoaded && !radioLoading) searchRadios();
+  }
   if (page === "settings") {
     detectOutputs();
     inspectUpdate();
@@ -1489,6 +1640,11 @@ document.addEventListener("click", (event) => {
   if (data.podcastFavorite) changePodcastOverview("favorites", { enabled: data.podcastFavorite === "add" });
   if ("podcastAll" in data) changePodcastOverview("status", { read: true });
   if (data.podcastRead) changePodcastOverview("status", { key: data.podcastRead, read: data.podcastMark === "read" });
+  if (data.radioPlay) playRadio(data.radioPlay);
+  if (data.radioFavorite) {
+    const id = data.radioFavorite;
+    saveRadioFavorite({ action: radioFavorites.some((station) => station.id === id) ? "remove" : "add", id });
+  }
   if (data.episode) change("/api/podcasts/play", { feed: podcast.feed, key: data.episode, immediate: data.mode === "play" },
     data.mode === "add" ? "Épisode ajouté à la file." : "");
   if ("externalClose" in data) change("/api/external", { provider: "close" });
@@ -1631,6 +1787,21 @@ $("#podcast-search").addEventListener("submit", (event) => {
   event.preventDefault();
   const fields = event.currentTarget.elements;
   findPodcasts(fields.query.value, fields.country.value);
+});
+$("#radio-search").addEventListener("submit", (event) => {
+  event.preventDefault();
+  searchRadios();
+});
+$("#radio-search [name=country]").addEventListener("change", searchRadios);
+$("#radio-custom").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { name, url } = form.elements;
+  if (await saveRadioFavorite({ action: "custom", name: name.value.trim(), url: url.value.trim() })) {
+    form.reset();
+    form.closest("details").open = false;
+    form.closest("details").querySelector("summary").focus();
+  }
 });
 $("#podcast-url").addEventListener("submit", (event) => {
   event.preventDefault();

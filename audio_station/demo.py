@@ -162,7 +162,7 @@ class DemoStation:
             if immediate and self.bluetooth_active:
                 raise StationError("Quittez le mode Bluetooth pour reprendre le lecteur.", 409)
             self._append({"title": episode["title"], "artist": episode["artist"], "duration": episode["duration"],
-                          "album": "", "path": None, "source": "podcast",
+                          "album": episode.get("album", ""), "path": None, "source": episode.get("source", "podcast"),
                           "_podcast_show": episode.get("_podcast_show"), "_podcast_episode": episode.get("_podcast_episode")},
                          immediate)
 

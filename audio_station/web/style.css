@@ -178,7 +178,10 @@ svg { width: 20px; height: 20px; display: block; flex: 0 0 auto; }
 .sources h2 { margin: 0 0 12px; }
 .source-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
 @container (min-width: 540px) {
-  .source-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .source-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (min-width: 700px) {
+  .source-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 .source-card { position: relative; text-align: left; color: var(--ink); padding: 14px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); min-height: 126px; transition: border-color .16s, transform .16s; min-width: 0; }
 .source-card:hover { border-color: var(--scroll-thumb); transform: translateY(-2px); }
@@ -317,6 +320,14 @@ button.result-row:hover { background: var(--soft); }
 .podcast-favorites { margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .podcast-favorites h2 { font-size: 1rem; margin: 0 0 5px; }
 .podcast-favorites .empty-message { padding: 7px 0 2px; }
+.radio-favorites { margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.radio-favorites h2 { font-size: 1rem; margin: 0 0 5px; }
+.radio-favorites .settings-hint { margin: 7px 0 2px; }
+.radio-custom { margin-top: 16px; }
+.radio-custom summary { cursor: pointer; font-weight: 650; }
+.radio-custom .fields { margin-top: 12px; }
+.radio-favorite[aria-pressed="true"] { color: var(--accent-text); }
+.radio-favorite[aria-pressed="true"] svg { fill: currentColor; }
 .podcast-unread-count { flex: 0 0 auto; color: var(--muted); font-size: .79rem; font-weight: 700; }
 .podcast-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .podcast-actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -406,7 +417,7 @@ dialog::backdrop { background: rgb(14 41 31 / 47%); }
   .brand { margin: 0 5px 11px; }
   .brand-icon { width: 31px; height: 31px; border-radius: 9px; }
   .brand-icon svg { width: 19px; height: 19px; }
-  .navigation { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
+  .navigation { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; }
   .navigation a, .navigation a:last-child { flex-direction: column; justify-content: center; gap: 3px; min-height: 44px; margin: 0; padding: 3px; font-size: .68rem; text-align: center; line-height: 1.12; }
   .navigation svg { width: 14px; height: 14px; }
   .label-wide { display: none; }

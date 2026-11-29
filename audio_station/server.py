@@ -16,7 +16,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import backups, podcasts
+from . import backups, podcasts, radios
 from .auth import Authentication, AuthError, USERNAME, session_cookie, session_token
 from .demo import DemoStation
 from .discovery import StationDiscovery, local_address
@@ -69,6 +69,7 @@ class Server(ThreadingHTTPServer):
                         if not self.demo and find_spec("cryptography") else None)
         self.mcp = Mcp(station, self.dlna, self.state_dir, self.version)
         self.podcast_library = podcasts.PodcastLibrary(self.state_dir, read_json, save_json)
+        self.radios = radios.Radios(self.state_dir)
         self._podcast_track = None
         self._podcast_check = 0
 
@@ -179,6 +180,9 @@ class Request(BaseHTTPRequestHandler):
         if not entry:
             self._json({"error": "Fichier audio introuvable."}, 404)
             return
+        if entry.get("source") == "radio":
+            self._live_radio(entry["media"])
+            return
         byte_range = self.headers.get("Range")
         if byte_range and not RANGE.fullmatch(byte_range):
             self._json({"error": "Plage audio invalide."}, 416)
@@ -203,6 +207,16 @@ class Request(BaseHTTPRequestHandler):
                         self.wfile.write(block)
                 except (OSError, http.client.HTTPException):
                     self.close_connection = True
+
+    def _live_radio(self, url):
+        self.close_connection = True
+        with radios.open_live(url) as (content_type, audio, first_bytes):
+            self._headers(200, content_type)
+            if self.command != "HEAD":
+                with contextlib.suppress(OSError, http.client.HTTPException):
+                    self.wfile.write(first_bytes)
+                    while block := audio.read1(64 * 1024):
+                        self.wfile.write(block)
 
     def _static(self, path):
         name = "/index.html" if path == "/" else path
@@ -249,7 +263,7 @@ class Request(BaseHTTPRequestHandler):
             self._json(self._auth_status())
             return
         self._authorize()
-        query = parse_qs(parsed.query, max_num_fields=12)
+        query = parse_qs(parsed.query, max_num_fields=12, keep_blank_values=parsed.path == "/api/radios/search")
 
         def param(key, default=""):
             return query.get(key, [default])[0]
@@ -291,6 +305,10 @@ class Request(BaseHTTPRequestHandler):
             self._json(podcasts.search(param("q"), param("country", "FR").upper()))
         elif parsed.path == "/api/podcasts/favorites":
             self._json(self.server.podcast_library.overview(param("url")))
+        elif parsed.path == "/api/radios":
+            self._json(self.server.radios.favorites())
+        elif parsed.path == "/api/radios/search":
+            self._json(self.server.radios.search(param("q"), param("country", "FR")))
         elif parsed.path == "/api/podcasts/feed":
             self._json(self.server.podcast_library.browse(param("url")))
         elif art := re.fullmatch(r"/api/art/([0-9]{1,10})", parsed.path):
@@ -468,6 +486,15 @@ class Request(BaseHTTPRequestHandler):
             if episode is None:
                 raise StationError("Cet épisode ne figure plus dans le flux.", 404)
             station.play_episode(episode, immediate)
+        elif self.path == "/api/radios":
+            self._json(self.server.radios.action(data))
+            return
+        elif self.path == "/api/radios/play":
+            entry = self.server.radios.entry(data.get("id"))
+            if not self.server.demo:
+                with radios.open_live(entry["media"]):
+                    pass
+            station.play_episode(entry, True)
         else:
             self._json({"error": "Adresse inconnue."}, 404)
             return
@@ -486,6 +513,8 @@ class Request(BaseHTTPRequestHandler):
         except StationError as error:
             self._json({"error": str(error)}, error.status)
         except NetworkLibraryError as error:
+            self._json({"error": str(error)}, error.status)
+        except radios.RadioError as error:
             self._json({"error": str(error)}, error.status)
         except (podcasts.PodcastError, DlnaError) as error:
             self._json({"error": str(error)}, 422)

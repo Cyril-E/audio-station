@@ -78,6 +78,12 @@ Dans un dossier DLNA, **Lire le dossier** lance le premier morceau et poursuit d
 
 Pendant la lecture ou la pause, le mini-lecteur de la barre latérale affiche le titre, la progression et les commandes pour reprendre la lecture ou changer de morceau.
 
+## Radios Internet
+
+Dans **Radios**, cherchez une station par nom ou choisissez un pays pour parcourir les stations populaires. **Écouter** lance le direct sur le Pi. Ajoutez les stations que vous écoutez régulièrement aux **Favoris**.
+
+Pour une station absente du catalogue, utilisez **Ajouter une radio par URL**, donnez-lui un nom et saisissez une adresse publique qui mène directement à son flux audio HTTP ou HTTPS, par exemple un flux MP3, AAC ou Ogg. Les stations ajoutées par URL apparaissent dans les favoris du Pi. [Annuaire Radio Browser](https://www.radio-browser.info/).
+
 ## Favoris de podcasts
 
 Dans **Podcasts**, ouvrez une émission ou son flux RSS, puis choisissez **Ajouter aux favoris**. Le nombre d’épisodes non lus est actualisé à l’ouverture du flux. Dès qu’un épisode commence à jouer, la station le marque comme lu. Le bouton **Tout marquer comme lu** agit sur le flux ouvert. Chaque épisode peut également être marqué comme lu ou non lu.

@@ -41,6 +41,7 @@
       <a href="#overview" data-route="overview"><span data-icon="home"></span>À l’écoute</a>
       <a href="#library" data-route="library" aria-label="Bibliothèque"><span data-icon="library"></span><span class="label-wide">Bibliothèque</span><span class="label-narrow" aria-hidden="true">NAS</span></a>
       <a href="#podcasts" data-route="podcasts"><span data-icon="podcast"></span>Podcasts</a>
+      <a href="#radios" data-route="radios"><span data-icon="radio"></span>Radios</a>
       <a href="#services" data-route="services"><span data-icon="grid"></span>Services</a>
       <a href="#settings" data-route="settings"><span data-icon="settings"></span>Réglages</a>
     </nav>
@@ -92,7 +93,7 @@
               <button type="button" class="text-button" data-dialog="bluetooth" aria-haspopup="dialog" hidden id="manage-bluetooth">Gérer le Bluetooth <span data-icon="arrow"></span></button>
             </div>
           </div>
-          <div class="timeline">
+          <div class="timeline" id="timeline">
             <input id="seek" class="range" type="range" min="0" max="100" step="1" value="0" aria-label="Position de lecture" disabled>
             <div class="times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
           </div>
@@ -124,6 +125,10 @@
             <a class="source-card" href="#podcasts">
               <span class="source-icon lavender" data-icon="podcast"></span><span class="source-arrow" data-icon="arrow"></span>
               <strong>Podcasts</strong><small>Catalogue Apple et flux RSS</small>
+            </a>
+            <a class="source-card" href="#radios">
+              <span class="source-icon rose" data-icon="radio"></span><span class="source-arrow" data-icon="arrow"></span>
+              <strong>Radios</strong><small>Écoute en direct</small>
             </a>
           </div>
         </section>
@@ -214,6 +219,36 @@
       </form>
       <div id="podcast-results" class="results"><p class="empty-message">Recherchez une émission ou ouvrez son flux RSS pour afficher les épisodes.</p></div>
       <button type="button" class="button secondary more" id="podcast-more" hidden>Plus d’épisodes</button>
+    </section>
+
+    <section id="radios" class="panel work-panel" data-page hidden aria-label="Radios">
+      <section class="radio-favorites" aria-labelledby="radio-favorites-title">
+        <h2 id="radio-favorites-title">Favoris</h2>
+        <p class="settings-hint" id="radio-favorites-status" role="status">Aucune radio en favori.</p>
+        <div id="radio-favorite-list"></div>
+      </section>
+      <div class="tools">
+        <form id="radio-search" class="search-form">
+          <label class="field search-field"><span data-icon="search"></span><input name="query" type="search" aria-label="Chercher une radio" placeholder="Chercher une radio" maxlength="120"></label>
+          <select name="country" aria-label="Pays des radios">
+            <option value="">Tous les pays</option><option value="FR" selected>France</option><option value="BE">Belgique</option>
+            <option value="CH">Suisse</option><option value="CA">Canada</option><option value="GB">Royaume-Uni</option>
+            <option value="DE">Allemagne</option><option value="ES">Espagne</option><option value="IT">Italie</option>
+            <option value="US">États-Unis</option>
+          </select>
+          <button class="button primary" type="submit">Rechercher</button>
+        </form>
+      </div>
+      <details class="radio-custom">
+        <summary>Ajouter une radio par URL</summary>
+        <form id="radio-custom" class="fields">
+          <label><span class="stack-label">Nom de la radio</span><input name="name" type="text" maxlength="100" required></label>
+          <label><span class="stack-label">URL du flux audio</span><input name="url" type="url" maxlength="4096" required placeholder="https://…"></label>
+          <div><button class="button secondary" type="submit">Ajouter aux favoris</button></div>
+        </form>
+      </details>
+      <p class="empty-message" id="radio-search-status" role="status" hidden></p>
+      <div class="results" id="radio-results"></div>
     </section>
 
     <section id="services" data-page hidden aria-label="Services web">
