@@ -205,11 +205,17 @@ class Mcp:
         if source == "local":
             paths = self.station.album_paths(album, artist)
             return self.station.play_album(paths, immediate)
-        tracks = self.dlna.search(source, album, album=True, limit=1001)
+        def matches_album(track):
+            return (album.casefold() == track["album"].casefold() and
+                    (not artist or artist.casefold() in {track["artist"].casefold(), track["albumArtist"].casefold()}))
+
+        tracks = [track for track in self.dlna.search(source, album, album=True, limit=1001) if matches_album(track)]
+        if not tracks and artist:
+            # A Browse-only server may expose album tracks under the artist's folder.
+            tracks = [track for track in self.dlna.search(source, artist, limit=1001) if matches_album(track)]
         unique = {}
         for track in tracks:
-            if not artist or artist.casefold() in {track["artist"].casefold(), track["albumArtist"].casefold()}:
-                unique.setdefault((track["media"], track["number"], track["title"]), track)
+            unique.setdefault((track["media"], track["number"], track["title"].casefold()), track)
         if not unique:
             raise StationError("Aucun morceau trouvé pour cet album.", 404)
         if len(unique) > 1000:
