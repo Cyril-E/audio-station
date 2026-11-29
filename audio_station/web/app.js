@@ -42,6 +42,7 @@ const timeText = (seconds) => {
   const minutes = Math.floor(value / 60);
   return `${minutes}:${String(value % 60).padStart(2, "0")}`;
 };
+const isRemoteSource = (source) => ["airplay", "web", "bluetooth"].includes(source);
 
 const providers = {
   youtube: { name: "YouTube", url: "https://www.youtube.com/", hosts: ["www.youtube.com", "youtube.com", "youtu.be"], icon: "video", tint: "rose", caption: "Vidéos et playlists dans le lecteur officiel." },
@@ -74,6 +75,7 @@ let dlnaLibraries = [];
 let discoveredDlna = [];
 let networkBusy = false;
 let dlnaBusy = false;
+let dlnaBatchBusy = false;
 let dlnaRequest = 0;
 let dlnaBrowse = { source: "", trail: [{ id: "0", name: "Bibliothèque" }], rows: [], nextOffset: null };
 let session = null;
@@ -135,6 +137,7 @@ function applySession(result) {
   if (!open) {
     $$("dialog[open]").forEach((dialog) => dialog.close());
     state = null;
+    $("#mini-player").hidden = true;
     settingsDirty = false;
     outputInfo = releaseInfo = null;
     networkLibraries = dlnaLibraries = discoveredDlna = [];
@@ -281,6 +284,29 @@ function fill(range) {
   range.style.setProperty("--fill", `${100 * Number(range.value) / Number(range.max || 100)}%`);
 }
 
+function renderMiniPlayer(current, playback, locked) {
+  const visible = current && !locked && ["playing", "paused"].includes(playback);
+  $("#mini-player").hidden = !visible;
+  if (!visible) return;
+
+  const title = $("#mini-title");
+  const artist = $("#mini-artist");
+  for (const [node, label] of [[title, current.title], [artist, current.artist || ""]]) {
+    if (node.textContent !== label) {
+      node.textContent = label;
+      node.title = label;
+    }
+  }
+  artist.hidden = !current.artist;
+
+  const progress = $("#mini-progress");
+  progress.hidden = !(current.duration > 0);
+  if (!progress.hidden) {
+    progress.max = current.duration;
+    progress.value = Math.max(0, Math.min(current.duration, state.elapsed || 0));
+  }
+}
+
 function renderPlayer() {
   const { current, playback, source, volume, mpdAvailable, repeat, shuffle, bluetooth } = state;
   const remote = {
@@ -336,16 +362,17 @@ function renderPlayer() {
   errors.textContent = state.playerError || (!mpdAvailable && !locked ? "Le moteur du lecteur est indisponible." : "");
   errors.hidden = !errors.textContent;
 
-  const toggle = $('[data-command="toggle"]');
   const label = playing ? "Mettre en pause" : "Lire";
-  toggle.title = label;
-  toggle.setAttribute("aria-label", label);
-  toggle.firstElementChild.innerHTML = icon(playing ? "pause" : "play");
-  for (const action of ["toggle", "next", "previous", "repeat", "shuffle"]) {
-    $(`[data-command="${action}"]`).disabled = locked || !mpdAvailable || !state.queueLength;
+  for (const toggle of $$('[data-command="toggle"]')) {
+    toggle.title = label;
+    toggle.setAttribute("aria-label", label);
+    toggle.firstElementChild.innerHTML = icon(playing ? "pause" : "play");
   }
+  const transport = $$(".transport button, .mini-transport button");
+  transport.forEach((button) => { button.disabled = locked || !mpdAvailable || !state.queueLength; });
   $('[data-command="repeat"]').setAttribute("aria-pressed", String(repeat));
   $('[data-command="shuffle"]').setAttribute("aria-pressed", String(shuffle));
+  renderMiniPlayer(current, playback, locked);
 
   const volumeSlider = $("#volume");
   volumeSlider.disabled = volume === null || locked;
@@ -361,7 +388,7 @@ function renderPlayer() {
 
 function renderQueue() {
   const { queue, queueLength, current, demo, source } = state;
-  const locked = ["airplay", "web", "bluetooth"].includes(source);
+  const locked = isRemoteSource(source);
   const signature = JSON.stringify([queue, current?.id, locked, demo, state.mpdAvailable]);
   if (signature !== queueSignature) {
     queueSignature = signature;
@@ -459,6 +486,7 @@ function render() {
   renderPlayer();
   renderQueue();
   renderBluetooth();
+  renderDlnaFolderActions();
 }
 
 async function refresh() {
@@ -483,7 +511,7 @@ async function change(path, payload, message, onError = (error) => toast(error.m
       state = updated;
       render();
     }
-    if (message) toast(message);
+    if (message) toast(typeof message === "function" ? message(updated) : message);
     return true;
   } catch (error) {
     onError(error);
@@ -620,6 +648,7 @@ function renderDlnaLibraries() {
   if (dlnaBrowse.source && !dlnaLibraries.some((item) => item.id === dlnaBrowse.source)) {
     dlnaBrowse.source = "";
     dlnaRequest++;
+    renderDlnaFolderActions();
   }
   select.value = dlnaBrowse.source;
 }
@@ -651,27 +680,66 @@ async function requestDlna(payload) {
   }
 }
 
+function renderDlnaFolderActions() {
+  const { source, ready, rows, nextOffset } = dlnaBrowse;
+  const visible = Boolean(source && ready && (rows.length || nextOffset !== null));
+  $("#dlna-folder-actions").hidden = !visible;
+  $("#dlna-folder-status").hidden = !visible || !dlnaBatchBusy;
+  for (const button of $$("[data-dlna-batch]")) {
+    button.disabled = !visible || dlnaBatchBusy || !state?.mpdAvailable ||
+      (button.dataset.dlnaBatch === "play" && isRemoteSource(state?.source));
+  }
+}
+
+async function changeDlnaFolder(immediate) {
+  const { source, trail, ready } = dlnaBrowse;
+  if (!source || !ready || dlnaBatchBusy) return;
+  dlnaBatchBusy = true;
+  renderDlnaFolderActions();
+  try {
+    await change("/api/dlna/folder", { source, id: trail.at(-1).id, immediate }, ({ added }) => {
+      const count = added === 1 ? "1 titre" : `${added} titres`;
+      if (immediate) return `Lecture du dossier lancée (${count}).`;
+      return `${count} ajouté${added === 1 ? "" : "s"} à la file d’attente.`;
+    });
+  } finally {
+    dlnaBatchBusy = false;
+    renderDlnaFolderActions();
+  }
+}
+
 async function loadDlna(trail = dlnaBrowse.trail, append = false) {
   const source = dlnaBrowse.source;
   if (!source || (append && dlnaBrowse.nextOffset === null)) return;
   const request = ++dlnaRequest;
   const id = trail.at(-1).id;
   $("#dlna-more").hidden = true;
-  if (!append) $("#dlna-results").innerHTML = '<p class="empty-message">Chargement du serveur…</p>';
+  if (!append) {
+    dlnaBrowse.ready = false;
+    renderDlnaFolderActions();
+    $("#dlna-results").innerHTML = '<p class="empty-message">Chargement du serveur…</p>';
+  }
   try {
     const data = await api(`/api/dlna/browse?${new URLSearchParams({ source, id, offset: append ? dlnaBrowse.nextOffset : 0 })}`);
     if (request !== dlnaRequest || !canUseStation()) return;
     const folders = data.directories.map((item) => `<button class="result-row" type="button" data-dlna-folder="${escape(item.id)}" data-dlna-label="${escape(item.name)}">
       <span class="result-icon" data-icon="">${icon("library")}</span><span class="result-copy"><strong>${escape(item.name)}</strong></span>${icon("chevron")}</button>`);
     const tracks = data.tracks.map((item) => resultRow(item, `data-dlna-track="${escape(item.id)}"`, [item.artist, item.album].filter(Boolean).join(" · ")));
-    dlnaBrowse = { source, trail, rows: append ? [...dlnaBrowse.rows, ...folders, ...tracks] : [...folders, ...tracks],
+    dlnaBrowse = { source, trail, ready: true, rows: append ? [...dlnaBrowse.rows, ...folders, ...tracks] : [...folders, ...tracks],
       nextOffset: data.more ? data.nextOffset : null };
     $("#dlna-path").innerHTML = trail.map((item, index) =>
       `<button class="text-button" type="button" data-dlna-crumb="${index}">${escape(item.name)}</button>`).join(icon("chevron"));
     $("#dlna-results").innerHTML = dlnaBrowse.rows.join("") || '<p class="empty-message">Aucun fichier audio dans ce dossier.</p>';
     $("#dlna-more").hidden = dlnaBrowse.nextOffset === null;
+    renderDlnaFolderActions();
   } catch (error) {
-    if (request === dlnaRequest) $("#dlna-results").innerHTML = `<p class="empty-message">${escape(error.message)}</p>`;
+    if (request !== dlnaRequest) return;
+    if (append) {
+      $("#dlna-more").hidden = false;
+      toast(error.message, true);
+    } else {
+      $("#dlna-results").innerHTML = `<p class="empty-message">${escape(error.message)}</p>`;
+    }
   }
 }
 
@@ -687,6 +755,7 @@ function openLibrary(source) {
     loadDlna();
   } else {
     dlnaBrowse.source = "";
+    renderDlnaFolderActions();
     loadLibrary();
   }
 }
@@ -816,6 +885,7 @@ document.addEventListener("click", (event) => {
   if (data.removeDlna) requestDlna({ action: "remove", id: data.removeDlna });
   if ("dlnaFolder" in data) loadDlna([...dlnaBrowse.trail, { id: data.dlnaFolder, name: data.dlnaLabel }]);
   if ("dlnaCrumb" in data) loadDlna(dlnaBrowse.trail.slice(0, Number(data.dlnaCrumb) + 1));
+  if (data.dlnaBatch) changeDlnaFolder(data.dlnaBatch === "play");
   if ("dlnaTrack" in data) change("/api/dlna/play",
     { source: dlnaBrowse.source, id: data.dlnaTrack, immediate: data.mode === "play" },
     data.mode === "add" ? "Titre ajouté à la file." : "");

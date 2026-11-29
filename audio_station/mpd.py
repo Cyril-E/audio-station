@@ -7,6 +7,10 @@ class MpdError(Exception):
     pass
 
 
+class MpdCommandError(MpdError):
+    """An explicit rejection from MPD."""
+
+
 def argument(value):
     value = str(value)
     if any(char in value for char in "\n\r\0"):
@@ -74,7 +78,7 @@ class Mpd(AbstractContextManager):
             if line == b"OK\n":
                 return pairs, payload
             if line.startswith(b"ACK "):
-                raise MpdError(line.decode("utf-8", "replace").strip().partition("} ")[2])
+                raise MpdCommandError(line.decode("utf-8", "replace").strip().partition("} ")[2])
             if not line.endswith(b"\n"):
                 raise MpdError("Réponse incomplète du lecteur audio.")
             key, _, value = line[:-1].decode("utf-8", "replace").partition(": ")

@@ -32,6 +32,11 @@ RANGE = re.compile(r"bytes=(?:\d+-\d*|-\d+)")
 MAX_BODY = 12 * 1024
 
 
+def _dlna_entry(source, track):
+    key = hashlib.sha256(f"dlna\0{source}\0{track['id']}".encode()).hexdigest()[:32]
+    return dict(track, key=key, source="dlna")
+
+
 class HookHandler(socketserver.StreamRequestHandler):
     def handle(self):
         self.request.settimeout(6)
@@ -293,15 +298,19 @@ class Request(BaseHTTPRequestHandler):
             else:
                 raise StationError("Commande DLNA inconnue.")
             return
-        elif self.path == "/api/dlna/play":
+        elif self.path in ("/api/dlna/play", "/api/dlna/folder"):
             dlna = self.server.dlna
             if dlna is None:
                 raise StationError("La lecture DLNA est disponible sur le Pi.", 409)
             immediate = flag(data.get("immediate"))
             source, item = data.get("source"), data.get("id")
+            if self.path == "/api/dlna/folder":
+                tracks = dlna.folder_tracks(source, item)
+                added = station.play_folder([_dlna_entry(source, track) for track in tracks], immediate)
+                self._json({**self._state(), "added": added})
+                return
             track = dlna.track(source, item)
-            key = hashlib.sha256(f"dlna\0{source}\0{item}".encode()).hexdigest()[:32]
-            station.play_episode(dict(track, key=key, source="dlna"), immediate)
+            station.play_episode(_dlna_entry(source, track), immediate)
         elif self.path == "/api/podcasts/play":
             immediate = flag(data.get("immediate"))
             feed = podcasts.feed(data.get("feed", ""))

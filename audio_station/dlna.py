@@ -26,6 +26,10 @@ SOAP = "http://schemas.xmlsoap.org/soap/envelope/"
 PAGE_SIZE = 100
 MAX_SERVERS = 24
 MAX_XML = 2 * 1024 * 1024
+MAX_FOLDER_TRACKS = 10_000
+MAX_FOLDER_PAGES = 1_000
+MAX_FOLDER_DEPTH = 32
+FOLDER_TIMEOUT = 30
 LAN_NETWORKS = tuple(map(IPv4Network, ("10.0.0.0/8", "172.16.0.0/12",
                                        "192.168.0.0/16", "169.254.0.0/16")))
 
@@ -372,6 +376,51 @@ class DlnaLibraries:
         more = bool(returned and (next_offset < total if total else returned >= PAGE_SIZE))
         return {"name": server.name, "directories": directories, "tracks": tracks,
                 "more": more, "nextOffset": next_offset}
+
+    def folder_tracks(self, source_id, object_id="0"):
+        """Collect playable tracks in the server's order, including subfolders."""
+        server = self._server(source_id)
+        tracks = []
+        pages_left = MAX_FOLDER_PAGES
+        deadline = time.monotonic() + FOLDER_TIMEOUT
+
+        def visit(folder_id, ancestors):
+            nonlocal pages_left
+            if len(ancestors) >= MAX_FOLDER_DEPTH:
+                raise DlnaError("Ce dossier DLNA contient trop de niveaux de sous-dossiers.")
+            ancestors = (*ancestors, folder_id)
+            offset = expected_total = 0
+            while True:
+                if not pages_left or time.monotonic() >= deadline:
+                    raise DlnaError("Ce dossier DLNA est trop volumineux ou trop lent à parcourir. "
+                                    "Choisissez un sous-dossier.")
+                pages_left -= 1
+                didl, returned, total = _browse_request(server, folder_id, offset)
+                if returned != len(didl) or (total and expected_total and total != expected_total):
+                    raise DlnaError("Le catalogue DLNA a changé ou a renvoyé une page incohérente.")
+                # TotalMatches may be zero when the server cannot compute the total yet.
+                expected_total = total or expected_total
+                offset += returned
+                if expected_total and (offset > expected_total or not returned):
+                    raise DlnaError("Le serveur DLNA a renvoyé un dossier incomplet.")
+
+                for element in didl:
+                    identifier = element.get("id")
+                    if not identifier:
+                        continue
+                    tag = _tag(element)
+                    if tag == "container" and identifier not in ancestors:
+                        visit(identifier, ancestors)
+                    elif tag == "item" and (audio := _audio_item(element, server)):
+                        if len(tracks) >= MAX_FOLDER_TRACKS:
+                            raise DlnaError(f"Ce dossier DLNA contient plus de {MAX_FOLDER_TRACKS} titres.")
+                        tracks.append(audio)
+
+                if not returned or offset == expected_total:
+                    return
+
+        visit(object_id, ())
+        return tracks
 
     def track(self, source_id, object_id):
         server = self._server(source_id)

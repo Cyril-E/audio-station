@@ -44,9 +44,23 @@
       <a href="#services" data-route="services"><span data-icon="grid"></span>Services</a>
       <a href="#settings" data-route="settings"><span data-icon="settings"></span>Réglages</a>
     </nav>
-    <div class="room">
-      <span class="room-icon" data-icon="speaker"></span>
-      <span class="room-text"><strong id="room-name">Audio Station</strong><small><i id="room-dot"></i><span id="room-status">Connexion…</span></small></span>
+    <div class="sidebar-footer">
+      <section class="mini-player" id="mini-player" aria-label="Mini lecteur" hidden>
+        <div class="mini-meta" aria-live="polite" aria-atomic="true">
+          <strong id="mini-title"></strong>
+          <p id="mini-artist" hidden></p>
+        </div>
+        <progress class="mini-progress" id="mini-progress" aria-label="Progression de la lecture" hidden></progress>
+        <div class="mini-transport">
+          <button type="button" class="icon-button" data-command="previous" title="Titre précédent" aria-label="Titre précédent"><span data-icon="previous"></span></button>
+          <button type="button" class="icon-button" data-command="toggle" title="Lire" aria-label="Lire"><span data-icon="play"></span></button>
+          <button type="button" class="icon-button" data-command="next" title="Titre suivant" aria-label="Titre suivant"><span data-icon="next"></span></button>
+        </div>
+      </section>
+      <div class="room">
+        <span class="room-icon" data-icon="speaker"></span>
+        <span class="room-text"><strong id="room-name">Audio Station</strong><small><i id="room-dot"></i><span id="room-status">Connexion…</span></small></span>
+      </div>
     </div>
   </aside>
   <main class="main" id="main" tabindex="-1" data-session-only hidden>
@@ -151,6 +165,11 @@
       </div>
       <div id="dlna-library" hidden>
         <nav class="breadcrumbs" id="dlna-path" aria-label="Dossier DLNA actuel"></nav>
+        <div class="dlna-folder-actions" id="dlna-folder-actions" role="group" aria-label="Actions sur le dossier DLNA" hidden>
+          <button type="button" class="button primary" data-dlna-batch="play" disabled><span data-icon="play"></span>Lire le dossier</button>
+          <button type="button" class="button secondary" data-dlna-batch="add" disabled><span data-icon="plus"></span>Ajouter le dossier à la file</button>
+        </div>
+        <p class="dlna-folder-status" id="dlna-folder-status" role="status" hidden>Préparation du dossier…</p>
         <div id="dlna-results" class="results"></div>
         <button type="button" class="button secondary more" id="dlna-more" hidden>Afficher la suite</button>
       </div>

@@ -66,6 +66,10 @@ Placez `username=…` et `password=…` dans `/etc/audio-station-nas`, accessibl
 
 Dans **Réglages → Serveurs DLNA / UPnP**, cliquez sur **Détecter les serveurs**, puis ajoutez le serveur voulu. Il apparaît ensuite dans le sélecteur de **Bibliothèques**. Parcourez ses dossiers, lancez un titre ou ajoutez-le à la file d’attente. Le Pi et le serveur doivent partager un réseau local IPv4 où la découverte SSDP circule. L’interface affiche les ressources audio proposées par le serveur via HTTP.
 
+Dans un dossier DLNA, **Lire le dossier** lance le premier morceau et poursuit dans l’ordre fourni par le serveur. Cette action désactive la lecture aléatoire. **Ajouter le dossier à la file** place tous ses morceaux en fin de file et laisse la lecture en cours continuer. Les deux actions incluent les sous-dossiers.
+
+Pendant la lecture ou la pause, le mini-lecteur de la barre latérale affiche le titre, la progression et les commandes pour reprendre la lecture ou changer de morceau.
+
 ## Services web
 
 En mode Desktop, **Services → Ouvrir sur le Pi** lance le site officiel dans Chromium sur le Pi. Les comptes et playlists privées se gèrent dans ce navigateur. Apple Music demande un abonnement et une prise en charge du contenu protégé sur ce Pi. Pour contrôler la session graphique à distance, le Pi doit être associé à votre compte Raspberry Pi Connect et disposer d’une session Wayland ouverte. [Partage d’écran Raspberry Pi Connect](https://www.raspberrypi.com/documentation/services/connect.html#screen-sharing), [Apple Music sur le web](https://support.apple.com/en-gb/guide/music-web-review/apdm8de77edb/web).

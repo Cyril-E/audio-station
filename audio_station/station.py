@@ -16,7 +16,7 @@ import time
 from urllib.parse import urlsplit
 
 from .bluetooth import BluetoothError, BluetoothReceiver
-from .mpd import Mpd, MpdError, argument, records, seconds, track
+from .mpd import Mpd, MpdCommandError, MpdError, argument, records, seconds, track
 from .nas import MOUNT_ID, NetworkLibraries, NetworkLibraryError, redact_storage_message
 from .outputs import OutputDiscoveryError, alsa_outputs, pulse_outputs
 from .providers import provider_url
@@ -448,20 +448,98 @@ class Station:
     def stream_entry(self, key):
         return self.episodes.get(key)
 
+    def _store_stream_entries(self, entries):
+        if any(self.episodes.get(key) != entry for key, entry in entries.items()):
+            updated = {**self.episodes, **entries}
+            save_json(self.episodes_path, updated)
+            self.episodes = updated
+
+    def _add_stream(self, mpd, key):
+        uri = f"http://127.0.0.1:{self.port}/stream/{key}"
+        identifier = dict(mpd.command("addid", uri)).get("id")
+        if identifier is None:
+            raise MpdError("Le lecteur n’a pas renvoyé l’identifiant du morceau ajouté.")
+        return identifier
+
     def play_episode(self, episode, immediate):
         with self.lock:
             if immediate:
                 self._select_player()
             key = episode["key"]
-            if self.episodes.get(key) != episode:
-                updated = {**self.episodes, key: episode}
-                save_json(self.episodes_path, updated)
-                self.episodes = updated
-            uri = f"http://127.0.0.1:{self.port}/stream/{key}"
+            self._store_stream_entries({key: episode})
             with self._mpd() as mpd:
-                identifier = dict(mpd.command("addid", uri))["id"]
+                identifier = self._add_stream(mpd, key)
                 if immediate:
                     mpd.command("playid", identifier)
+
+    def _rollback_folder(self, identifiers, options):
+        commands = [("deleteid", identifier) for identifier in reversed(identifiers)]
+        commands.extend(options.items())
+        if not commands:
+            return True
+        restored = True
+        try:
+            with self._mpd() as mpd:
+                for command, value in commands:
+                    try:
+                        mpd.command(command, value)
+                    except MpdCommandError:
+                        LOG.warning("MPD a refusé l’annulation de la commande %s", command)
+                        restored = False
+        except (MpdError, OSError):
+            LOG.warning("Impossible de terminer l’annulation des ajouts DLNA dans MPD")
+            return False
+        return restored
+
+    def play_folder(self, entries, immediate: bool) -> int:
+        if not entries:
+            raise StationError("Ce dossier DLNA ne contient aucun titre audio.", 422)
+        streams = {}
+        for entry in entries:
+            key = entry.get("key")
+            media = entry.get("media")
+            if (not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{32}", key)
+                    or entry.get("source") != "dlna" or not isinstance(media, str) or not media):
+                raise StationError("Le dossier contient un titre DLNA invalide.", 422)
+            streams[key] = entry
+
+        with self.lock:
+            if immediate:
+                self._select_player()
+            previous = self.episodes
+            identifiers = []
+            options = {}
+            adding = False
+            try:
+                with self._mpd() as mpd:
+                    status = dict(mpd.command("status")) if immediate else {}
+                    self._store_stream_entries(streams)
+                    for entry in entries:
+                        adding = True
+                        identifiers.append(self._add_stream(mpd, entry["key"]))
+                        adding = False
+                    if immediate:
+                        for option in ("random", "single", "consume"):
+                            value = status.get(option, "0")
+                            if value != "0":
+                                options[option] = value
+                                mpd.command(option, 0)
+                        mpd.command("playid", identifiers[0])
+            except (MpdError, OSError) as error:
+                restored = self._rollback_folder(identifiers, options)
+                # An interrupted add may have queued a stream without returning its ID.
+                if not restored or (adding and not isinstance(error, MpdCommandError)):
+                    raise StationError("Le lecteur n’a pas confirmé l’opération. Vérifiez la file d’attente.", 503) from error
+                if self.episodes is not previous:
+                    try:
+                        save_json(self.episodes_path, previous)
+                        self.episodes = previous
+                    except OSError:
+                        LOG.warning("Impossible de restaurer les métadonnées des flux DLNA")
+                if isinstance(error, OSError):
+                    raise StationError("Le moteur audio est indisponible.", 503) from error
+                raise
+            return len(identifiers)
 
     def settings(self, data):
         with self.lock:
