@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#16372d">
+  <title>Audio Station</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <section class="auth-screen" id="auth-screen" aria-labelledby="auth-title">
+    <div class="panel auth-panel">
+      <div class="auth-brand"><span class="brand-icon" data-icon="wave"></span>Audio Station</div>
+      <h1 id="auth-title">Connexion</h1>
+      <p id="auth-detail" role="status">Connexion à la station…</p>
+      <form class="fields" id="login-form" hidden>
+        <label><span class="stack-label">Identifiant</span><input name="username" type="text" value="station" autocomplete="username" required></label>
+        <label><span class="stack-label">Mot de passe</span><input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+        <button class="button primary" type="submit">Se connecter</button>
+      </form>
+      <form class="fields" id="first-password-form" hidden>
+        <label><span class="stack-label">Mot de passe initial</span><input name="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
+        <label><span class="stack-label">Nouveau mot de passe</span><input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+        <label><span class="stack-label">Confirmer le nouveau mot de passe</span><input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+        <button class="button primary" type="submit">Enregistrer le mot de passe</button>
+        <button class="text-button" type="button" data-logout>Se déconnecter</button>
+      </form>
+      <p class="inline-error" id="auth-error" role="alert" hidden></p>
+      <button class="button secondary" id="auth-retry" type="button" hidden>Réessayer</button>
+    </div>
+  </section>
+
+  <a href="#main" class="skip" data-session-only hidden>Aller au lecteur</a>
+  <aside class="sidebar" data-session-only hidden>
+    <a class="brand" href="#overview" aria-label="Audio Station, accueil">
+      <span class="brand-icon" data-icon="wave"></span>
+      <span>Audio<span class="brand-light"> Station</span></span>
+    </a>
+    <nav class="navigation" aria-label="Navigation principale">
+      <a href="#overview" data-route="overview"><span data-icon="home"></span>À l’écoute</a>
+      <a href="#library" data-route="library" aria-label="Bibliothèque"><span data-icon="library"></span><span class="label-wide">Bibliothèque</span><span class="label-narrow" aria-hidden="true">NAS</span></a>
+      <a href="#podcasts" data-route="podcasts"><span data-icon="podcast"></span>Podcasts</a>
+      <a href="#services" data-route="services"><span data-icon="grid"></span>Services</a>
+      <a href="#settings" data-route="settings"><span data-icon="settings"></span>Réglages</a>
+    </nav>
+    <div class="room">
+      <span class="room-icon" data-icon="speaker"></span>
+      <span class="room-text"><strong id="room-name">Audio Station</strong><small><i id="room-dot"></i><span id="room-status">Connexion…</span></small></span>
+    </div>
+  </aside>
+  <main class="main" id="main" tabindex="-1" data-session-only hidden>
+    <header class="page-header">
+      <div>
+        <h1 id="page-title">À l’écoute</h1>
+        <p id="page-subtitle">Pilotez la musique de votre pièce.</p>
+      </div>
+      <div class="page-status">
+        <span id="connection" class="connection"><i></i><span>Connexion…</span></span>
+        <span id="app-version" class="version-label" hidden></span>
+      </div>
+    </header>
+
+    <div id="overview" class="dashboard" data-page>
+      <div class="left-column">
+        <section class="panel player" aria-label="Lecture audio">
+          <div class="player-top">
+            <span class="source-tag" id="now-source"><span data-icon="disc"></span><span>Lecteur audio</span></span>
+            <span class="playback-state" id="now-status"></span>
+          </div>
+          <div class="now">
+            <div class="cover" id="cover"><span data-icon="disc"></span><img id="artwork" alt="" hidden></div>
+            <div class="now-meta">
+              <p id="now-album" class="now-album"></p>
+              <h2 id="now-title">Rien en lecture</h2>
+              <p id="now-artist">Choisissez une source.</p>
+              <button type="button" class="text-button" data-external-close hidden id="close-player">Fermer le navigateur <span data-icon="close"></span></button>
+              <button type="button" class="text-button" data-dialog="bluetooth" aria-haspopup="dialog" hidden id="manage-bluetooth">Gérer le Bluetooth <span data-icon="arrow"></span></button>
+            </div>
+          </div>
+          <div class="timeline">
+            <input id="seek" class="range" type="range" min="0" max="100" step="1" value="0" aria-label="Position de lecture" disabled>
+            <div class="times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
+          </div>
+          <div class="transport">
+            <button class="icon-button" data-command="shuffle" title="Lecture aléatoire" aria-label="Lecture aléatoire" aria-pressed="false"><span data-icon="shuffle"></span></button>
+            <button class="icon-button transport-step" data-command="previous" title="Titre précédent" aria-label="Titre précédent"><span data-icon="previous"></span></button>
+            <button class="play-button" data-command="toggle" title="Lire" aria-label="Lire"><span data-icon="play"></span></button>
+            <button class="icon-button transport-step" data-command="next" title="Titre suivant" aria-label="Titre suivant"><span data-icon="next"></span></button>
+            <button class="icon-button" data-command="repeat" title="Répéter la file" aria-label="Répéter la file" aria-pressed="false"><span data-icon="repeat"></span></button>
+          </div>
+          <p id="play-error" class="inline-error" hidden></p>
+        </section>
+
+        <section class="sources" aria-labelledby="source-title">
+          <h2 id="source-title">Sources audio</h2>
+          <div class="source-grid">
+            <button class="source-card" data-dialog="airplay">
+              <span class="source-icon green" data-icon="airplay"></span><span class="source-arrow" data-icon="arrow"></span>
+              <strong>AirPlay</strong><small id="airplay-card-status">Récepteur réseau</small>
+            </button>
+            <button type="button" class="source-card" data-dialog="bluetooth" aria-haspopup="dialog" id="bluetooth-card">
+              <span class="source-icon blue" data-icon="bluetooth"></span><span class="source-arrow" data-icon="arrow"></span>
+              <strong>Bluetooth</strong><small id="bluetooth-card-status">Vérification…</small>
+            </button>
+            <a class="source-card" href="#library">
+              <span class="source-icon sand" data-icon="library"></span><span class="source-arrow" data-icon="arrow"></span>
+              <strong>Bibliothèque NAS</strong><small id="library-card-status">Musique du réseau</small>
+            </a>
+            <a class="source-card" href="#podcasts">
+              <span class="source-icon lavender" data-icon="podcast"></span><span class="source-arrow" data-icon="arrow"></span>
+              <strong>Podcasts</strong><small>Catalogue Apple et flux RSS</small>
+            </a>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel queue-panel" aria-labelledby="queue-title">
+        <div class="queue-header">
+          <div><h2 id="queue-title">File d’attente</h2><p id="queue-count">Aucun titre</p></div>
+          <button id="clear-queue" class="icon-button" data-dialog="clear" title="Vider la file" aria-label="Vider la file" disabled><span data-icon="trash"></span></button>
+        </div>
+        <ol class="queue" id="queue"></ol>
+        <div id="queue-empty" class="empty-queue">
+          <span data-icon="queue"></span><p>Votre file est vide.</p><a href="#library" class="text-button">Ouvrir la bibliothèque <span data-icon="arrow"></span></a>
+        </div>
+        <p class="queue-note" id="queue-note" hidden></p>
+        <div class="volume">
+          <div><label for="volume">Volume du lecteur</label><output id="volume-value" for="volume">–</output></div>
+          <div class="volume-control"><span data-icon="volume"></span><input type="range" id="volume" class="range" min="0" max="100" value="0" disabled></div>
+          <p id="volume-note" hidden></p>
+        </div>
+      </section>
+    </div>
+
+    <section id="library" class="panel work-panel" data-page hidden aria-label="Bibliothèque NAS">
+      <div class="tools">
+        <form id="library-search" class="search-form">
+          <label class="field search-field"><span data-icon="search"></span><input name="query" type="search" aria-label="Chercher dans la bibliothèque" placeholder="Titre, artiste ou album" maxlength="120"></label>
+          <button class="button secondary" type="submit">Rechercher</button>
+        </form>
+        <button class="button secondary" data-command="update"><span data-icon="refresh"></span><span id="scan-label">Indexer le NAS</span></button>
+      </div>
+      <nav class="breadcrumbs" id="library-path" aria-label="Dossier actuel"></nav>
+      <div id="library-results" class="results"></div>
+      <button type="button" class="button secondary more" id="library-more" hidden>Charger plus de titres</button>
+    </section>
+
+    <section id="podcasts" class="panel work-panel" data-page hidden aria-label="Podcasts">
+      <div class="tools">
+        <form id="podcast-search" class="search-form">
+          <label class="field search-field"><span data-icon="search"></span><input name="query" type="search" aria-label="Chercher dans Apple Podcasts" placeholder="Chercher dans Apple Podcasts" required minlength="2" maxlength="120"></label>
+          <select name="country" aria-label="Pays du catalogue Apple Podcasts">
+            <option value="FR">France</option><option value="BE">Belgique</option><option value="CH">Suisse</option><option value="CA">Canada</option><option value="US">États-Unis</option><option value="GB">Royaume-Uni</option>
+          </select>
+          <button class="button primary" type="submit">Rechercher</button>
+        </form>
+      </div>
+      <form id="podcast-url" class="rss-form">
+        <label for="rss-url">Flux RSS public</label>
+        <div class="tools">
+          <input id="rss-url" name="url" type="url" placeholder="https://…/rss" required maxlength="4096">
+          <button class="button secondary" type="submit">Ouvrir le flux</button>
+        </div>
+      </form>
+      <div id="podcast-results" class="results"><p class="empty-message">Recherchez une émission ou ouvrez son flux RSS pour afficher les épisodes.</p></div>
+      <button type="button" class="button secondary more" id="podcast-more" hidden>Plus d’épisodes</button>
+    </section>
+
+    <section id="services" data-page hidden aria-label="Services web">
+      <div class="service-context panel" id="service-context"><span data-icon="monitor"></span><p id="service-status"></p><button type="button" class="button secondary" data-external-close id="close-service" hidden>Fermer Chromium</button></div>
+      <div class="service-grid" id="service-grid"></div>
+      <a class="text-button connect-link" href="https://connect.raspberrypi.com/" target="_blank" rel="noopener">Ouvrir le bureau avec Raspberry Pi Connect <span data-icon="arrow"></span></a>
+    </section>
+
+    <section id="settings" class="settings-stack" data-page hidden aria-label="Réglages">
+      <form class="panel work-panel" id="settings-form">
+        <h2>Identité de la station</h2>
+        <div class="settings-names">
+          <label><span class="stack-label">Nom de la pièce</span><input type="text" id="station-name" name="name" maxlength="50" autocomplete="off" required></label>
+          <label><span class="stack-label">Nom AirPlay</span><input type="text" id="airplay-name" name="airplayName" maxlength="50" autocomplete="off" required></label>
+          <label><span class="stack-label">Nom Bluetooth</span><input type="text" id="bluetooth-name" name="bluetoothName" maxlength="248" autocomplete="off" required></label>
+        </div>
+        <label class="check-row"><input type="checkbox" name="airplayEnabled"><span><strong>Activer AirPlay</strong><small>Affiche le récepteur AirPlay dans les sorties audio de vos appareils Apple.</small></span></label>
+        <button class="button primary" type="submit">Enregistrer</button>
+      </form>
+      <section class="panel work-panel detail-panel">
+        <h2>Sortie audio</h2>
+        <dl><div><dt>Sortie configurée</dt><dd id="setting-output">—</dd></div></dl>
+        <form class="fields" id="outputs-form">
+          <label><span class="stack-label">Sortie du Raspberry Pi</span><select name="device" id="audio-output" required disabled><option value="">Détection des sorties…</option></select></label>
+          <p class="settings-hint" id="outputs-status" role="status"></p>
+          <div class="settings-actions">
+            <button class="button primary" id="apply-output" type="submit" disabled>Utiliser cette sortie</button>
+            <button class="button secondary" id="refresh-outputs" type="button"><span data-icon="refresh"></span>Redétecter</button>
+          </div>
+        </form>
+      </section>
+      <section class="panel work-panel detail-panel">
+        <h2>Bibliothèque</h2>
+        <dl><div><dt>Dossier indexé</dt><dd id="setting-music">—</dd></div><div><dt>Moteur audio</dt><dd id="setting-engine">—</dd></div></dl>
+        <button class="button secondary" data-command="update"><span data-icon="refresh"></span>Indexer la bibliothèque</button>
+      </section>
+      <section class="panel work-panel detail-panel">
+        <h2>Mises à jour</h2>
+        <dl><div><dt>Version installée</dt><dd id="installed-version">—</dd></div><div><dt>Dernière version GitHub</dt><dd id="latest-version">—</dd></div></dl>
+        <p class="settings-hint" id="update-status" role="status"></p>
+        <div class="settings-actions">
+          <button class="button secondary" id="check-update" type="button"><span data-icon="refresh"></span>Vérifier</button>
+          <button class="button primary" id="install-update" type="button" hidden>Installer la mise à jour</button>
+        </div>
+      </section>
+      <section class="panel work-panel" id="account-settings" hidden>
+        <h2>Compte</h2>
+        <form class="fields" id="change-password-form">
+          <label><span class="stack-label">Mot de passe actuel</span><input name="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
+          <label><span class="stack-label">Nouveau mot de passe</span><input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+          <label><span class="stack-label">Confirmer le nouveau mot de passe</span><input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+          <p class="settings-hint">Choisissez au moins 12 caractères.</p>
+          <p class="inline-error" id="password-error" role="alert" hidden></p>
+          <div class="settings-actions">
+            <button class="button primary" type="submit">Modifier le mot de passe</button>
+            <button class="button secondary" type="button" data-logout>Se déconnecter</button>
+          </div>
+        </form>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="airplay-dialog">
+    <div class="dialog-body">
+      <span class="source-icon green" data-icon="airplay"></span>
+      <h2>Écouter avec AirPlay</h2>
+      <p id="airplay-detail"></p>
+      <div class="dialog-actions"><a href="#settings" class="button secondary" data-dismiss>Réglages</a><button class="button primary" type="button" data-dismiss>Fermer</button></div>
+    </div>
+  </dialog>
+  <dialog id="bluetooth-dialog" aria-labelledby="bluetooth-heading" aria-describedby="bluetooth-detail">
+    <div class="dialog-body">
+      <span class="source-icon blue" data-icon="bluetooth"></span>
+      <h2 id="bluetooth-heading">Écouter en Bluetooth</h2>
+      <p id="bluetooth-detail" role="status">Vérification du récepteur…</p>
+      <p class="inline-error" id="bluetooth-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="button secondary" type="button" data-dismiss>Fermer</button>
+        <button class="button primary" type="button" data-bluetooth="enable" disabled>Activer le Bluetooth</button>
+        <button class="button secondary" type="button" data-bluetooth="disable" hidden>Quitter le mode Bluetooth</button>
+        <button class="button primary" type="button" data-bluetooth="pair" hidden>Jumeler un appareil</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="clear-dialog">
+    <div class="dialog-body">
+      <h2>Vider la file d’attente</h2>
+      <p>La lecture en cours sera arrêtée.</p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-dismiss>Annuler</button><button class="button primary" type="button" data-command="clear" data-dismiss>Vider la file</button></div>
+    </div>
+  </dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

@@ -1,0 +1,44 @@
+"""Create the versioned GitHub release assets from the Audio Station workspace."""
+
+import argparse
+import gzip
+import hashlib
+from pathlib import Path
+import sys
+import tarfile
+
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from audio_station.updates import _version
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path, help="Directory to create the two release assets in")
+    args = parser.parse_args()
+    version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+    _version(version)
+    names = [ROOT / name for name in ("VERSION", "README.md", "LICENSE")]
+    for directory in ("audio_station", "deployment", "docs"):
+        names.extend(path for path in (ROOT / directory).rglob("*")
+                     if "__pycache__" not in path.parts and not path.name.startswith("."))
+    files = sorted(path for path in names if path.is_file() and not path.is_symlink())
+    args.destination.mkdir(parents=True, exist_ok=True)
+    asset = args.destination / f"audio-station-v{version}.tar.gz"
+
+    with asset.open("wb") as output, gzip.GzipFile(fileobj=output, filename="", mode="wb", mtime=0) as compressed:
+        with tarfile.open(fileobj=compressed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+            for file in files:
+                member = tarfile.TarInfo(file.relative_to(ROOT).as_posix())
+                member.size = file.stat().st_size
+                with file.open("rb") as contents:
+                    archive.addfile(member, contents)
+
+    digest = hashlib.sha256(asset.read_bytes()).hexdigest()
+    asset.with_suffix(asset.suffix + ".sha256").write_text(f"{digest}  {asset.name}\n", encoding="ascii")
+    print(asset)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,27 @@
+[Unit]
+Description=Audio Station
+After=network.target avahi-daemon.service
+Wants=avahi-daemon.service
+
+[Service]
+User=audio-station
+Group=audio-station
+SupplementaryGroups=audio
+StateDirectory=audio-station
+StateDirectoryMode=0700
+EnvironmentFile=/etc/audio-station.env
+ExecStart=/usr/bin/python3 -m audio_station.server --host 0.0.0.0 --state /var/lib/audio-station
+WorkingDirectory=/opt/audio-station
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillMode=mixed
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/spool/audio-station-updates
+ProtectHome=read-only
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

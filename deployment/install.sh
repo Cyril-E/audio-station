@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    cat <<'TXT'
+sudo bash deployment/install.sh [--alsa PÉRIPHÉRIQUE] [--bluetooth]
+sudo bash deployment/install.sh --desktop UTILISATEUR
+
+Sans option, Audio Station est installé en service système avec ALSA.
+Avec --desktop, il démarre à l’ouverture du bureau de l’utilisateur et utilise sa sortie audio.
+Avec --bluetooth en mode Lite, il installe le récepteur audio Bluetooth.
+Les réglages matériels et réseau sont dans /etc/audio-station.env.
+TXT
+}
+
+desktop_user=
+alsa_device=
+bluetooth=0
+while (($#)); do
+    case "$1" in
+        --help|-h) usage; exit 0 ;;
+        --desktop)
+            [[ $# -ge 2 && -z $desktop_user && -n $2 && $2 != -* ]] || { usage; exit 2; }
+            desktop_user=$2 ;;
+        --alsa)
+            [[ $# -ge 2 && -z $alsa_device && $2 =~ ^[A-Za-z0-9_:.=,+-]+$ && $2 != -* ]] || { usage; exit 2; }
+            alsa_device=$2 ;;
+        --bluetooth) bluetooth=1; shift; continue ;;
+        *) usage; exit 2 ;;
+    esac
+    shift 2
+done
+if [[ -n $desktop_user ]] && { [[ -n $alsa_device ]] || ((bluetooth)); }; then
+    usage
+    exit 2
+fi
+if [[ $EUID != 0 ]] || ! command -v apt-get >/dev/null || ! command -v systemctl >/dev/null; then
+    echo "Lancez cet installateur avec sudo sur Raspberry Pi OS." >&2
+    exit 1
+fi
+if [[ -n $desktop_user ]]; then
+    if ! account=$(getent passwd "$desktop_user"); then
+        echo "Ce compte utilisateur n’existe pas." >&2
+        exit 2
+    fi
+    IFS=: read -r _ _ desktop_uid desktop_gid _ desktop_home _ <<< "$account"
+    if [[ $desktop_uid -lt 1000 || ! -d $desktop_home ]]; then
+        echo "Indiquez le compte qui ouvre le bureau du Pi." >&2
+        exit 2
+    fi
+fi
+
+project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+install_dir=/opt/audio-station
+mode_file=/etc/audio-station.mode
+version=$(cat "$project/VERSION")
+if [[ ! $version =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]; then
+    echo "Le fichier VERSION ne contient pas une version valide." >&2
+    exit 1
+fi
+mode=${desktop_user:+desktop:$desktop_user}
+mode=${mode:-lite}
+if [[ -f $mode_file && $(cat "$mode_file") != "$mode" ]]; then
+    echo "Une installation Audio Station utilise déjà un autre mode. Voir le guide de migration dans le README." >&2
+    exit 1
+fi
+
+units=(mpd.socket mpd.service shairport-sync.service)
+for unit in "${units[@]}"; do
+    if systemctl is-active --quiet "$unit" || systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+        echo "Le service $unit est déjà utilisé. Audio Station a besoin de gérer sa propre instance." >&2
+        echo "Consultez la section sur les services existants dans le README." >&2
+        exit 1
+    fi
+done
+
+bluealsa_override=/etc/systemd/system/bluealsa.service.d/90-audio-station.conf
+if ((bluetooth)) && [[ ! -f $bluealsa_override ]]; then
+    for unit in bluealsa.service bluealsa-aplay.service; do
+        if systemctl is-active --quiet "$unit" || systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+            echo "Le service $unit est déjà utilisé. Arrêtez et désactivez cette instance avant de confier le Bluetooth à Audio Station." >&2
+            exit 1
+        fi
+    done
+fi
+
+packages=(python3 mpd shairport-sync avahi-daemon alsa-utils cifs-utils nfs-common acl)
+if [[ -n $desktop_user ]]; then
+    packages+=(chromium pulseaudio-utils)
+fi
+if ((bluetooth)); then
+    packages+=(bluez bluez-alsa-utils rfkill python3-dbus python3-gi)
+fi
+apt-get update
+apt-get install -y "${packages[@]}"
+for unit in "${units[@]}"; do
+    if [[ $(systemctl show -P LoadState "$unit") == loaded ]]; then
+        systemctl disable --now "$unit"
+    fi
+done
+systemctl enable --now avahi-daemon.service
+
+if ((bluetooth)); then
+    systemctl disable --now bluealsa-aplay.service
+    install -D -m 0644 "$project/deployment/bluealsa-audio-station.conf" "$bluealsa_override"
+    install -D -m 0644 "$project/deployment/audio-station-bluetooth.conf" \
+        /etc/systemd/system/audio-station.service.d/90-bluetooth.conf
+    systemctl daemon-reload
+    systemctl enable --now bluetooth.service
+    rfkill unblock bluetooth
+    systemctl restart bluealsa.service
+    systemctl enable bluealsa.service
+fi
+
+# Prepare a complete tree before replacing the installed application.
+build_dir=$(mktemp -d /opt/.audio-station.XXXXXX)
+staged="$build_dir/app"
+previous="$build_dir/previous"
+switching=0
+cleanup() {
+    local result=$?
+    trap - EXIT
+    if ((result != 0 && switching)); then
+        if [[ -d $previous ]]; then
+            rm -rf -- "$install_dir"
+            mv -- "$previous" "$install_dir"
+            if [[ -z $desktop_user ]]; then
+                systemctl restart audio-station.service || true
+            fi
+        fi
+    fi
+    rm -rf -- "$build_dir"
+    exit "$result"
+}
+trap cleanup EXIT
+
+install -d -m 0755 "$staged"
+while IFS= read -r -d '' file; do
+    install -D -m 0644 "$file" "$staged/${file#"$project/"}"
+done < <(find "$project/audio_station" -type f ! -path '*/__pycache__/*' -print0)
+install -m 0644 "$project/VERSION" "$staged/VERSION"
+if [[ -n $desktop_user ]]; then
+    install -m 0755 "$project/deployment/start-desktop" "$staged/start-desktop"
+fi
+(
+    cd -- "$staged"
+    python3 -B -c 'import audio_station.server; import audio_station.updates'
+)
+
+if [[ ! -f /etc/audio-station.env ]]; then
+    cat > /etc/audio-station.env <<ENV
+AUDIO_STATION_NAME=Cuisine
+AUDIO_STATION_PORT=8080
+AUDIO_STATION_ALSA=${alsa_device:-default}
+AUDIO_STATION_MUSIC=/srv/audio-station/music
+ENV
+    chmod 0644 /etc/audio-station.env
+elif [[ -n $alsa_device ]]; then
+    sed -i '/^AUDIO_STATION_ALSA=/d' /etc/audio-station.env
+    printf 'AUDIO_STATION_ALSA=%s\n' "$alsa_device" >> /etc/audio-station.env
+fi
+if ((bluetooth)); then
+    sed -i '/^[[:space:]]*AUDIO_STATION_BLUETOOTH[[:space:]]*=/d' /etc/audio-station.env
+    printf 'AUDIO_STATION_BLUETOOTH=1\n' >> /etc/audio-station.env
+fi
+if [[ ! -d /srv/audio-station/music ]]; then
+    install -d -m 0755 /srv/audio-station/music
+fi
+
+if [[ -z $desktop_user ]] && ! id audio-station >/dev/null 2>&1; then
+    useradd --system --user-group --home-dir /var/lib/audio-station --shell /usr/sbin/nologin audio-station
+fi
+spool=/var/spool/audio-station-updates
+install -d -o root -g root -m 0700 "$spool"
+setfacl -b "$spool"
+setfacl -m "u:${desktop_user:-audio-station}:rwx" "$spool"
+for extension in service path; do
+    unit="audio-station-update.$extension"
+    install -D -m 0644 "$project/deployment/$unit" "/etc/systemd/system/$unit"
+done
+
+switching=1
+if [[ -d $install_dir ]]; then
+    mv -- "$install_dir" "$previous"
+fi
+mv -- "$staged" "$install_dir"
+
+if [[ -n $desktop_user ]]; then
+    install -D -m 0644 "$project/deployment/audio-station-desktop.service" /etc/systemd/user/audio-station-desktop.service
+    runuser -u "$desktop_user" -- mkdir -p "$desktop_home/.config/autostart"
+    runuser -u "$desktop_user" -- test -w "$desktop_home/.config/autostart"
+    runuser -u "$desktop_user" -- tee "$desktop_home/.config/autostart/audio-station.desktop"         < "$project/deployment/audio-station.desktop" >/dev/null
+    session_runtime="/run/user/$desktop_uid"
+    if [[ -S $session_runtime/bus ]]; then
+        desktop_systemctl=(runuser -u "$desktop_user" -- env "XDG_RUNTIME_DIR=$session_runtime"
+            "DBUS_SESSION_BUS_ADDRESS=unix:path=$session_runtime/bus" systemctl --user)
+        "${desktop_systemctl[@]}" daemon-reload
+        "${desktop_systemctl[@]}" try-restart audio-station-desktop.service
+    fi
+    printf '%s\n' "Au prochain démarrage du bureau, ouvrez http://$(hostname).local:8080."         "Pour le démarrer maintenant, lancez $install_dir/start-desktop dans le terminal du bureau."         "Identifiant station. Code dans ~/.local/state/audio-station/access-code pour le compte du bureau."
+else
+    install -D -m 0644 "$project/deployment/audio-station.service" /etc/systemd/system/audio-station.service
+    systemctl daemon-reload
+    systemctl enable audio-station.service
+    systemctl restart audio-station.service
+    printf '%s\n' "Ouvrez http://$(hostname).local:8080 depuis le réseau."         "Identifiant station. Lisez le code avec sudo cat /var/lib/audio-station/access-code."
+fi
+printf '%s\n' "$mode" > "$mode_file"
+systemctl daemon-reload
+systemctl enable --now audio-station-update.path

@@ -1,0 +1,14 @@
+[Unit]
+Description=Audio Station (bureau du Raspberry Pi)
+
+[Service]
+StateDirectory=audio-station
+StateDirectoryMode=0700
+EnvironmentFile=/etc/audio-station.env
+ExecStart=/usr/bin/python3 -m audio_station.server --host 0.0.0.0 --desktop --state %S/audio-station
+WorkingDirectory=/opt/audio-station
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillMode=mixed
+UMask=0077

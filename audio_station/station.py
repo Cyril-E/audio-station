@@ -1,0 +1,591 @@
+import contextlib
+import fcntl
+import json
+import logging
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from urllib.parse import urlsplit
+
+from .bluetooth import BluetoothError, BluetoothReceiver
+from .mpd import Mpd, MpdError, argument, records, seconds, track
+from .outputs import OutputDiscoveryError, alsa_outputs, pulse_outputs
+from .providers import provider_url
+
+
+LOG = logging.getLogger(__name__)
+PAGE = 100
+HOOK = Path(__file__).with_name("airplay_hook.py").resolve()
+
+
+class StationError(ValueError):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def save_json(path, contents):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                     delete=False) as pending:
+        try:
+            json.dump(contents, pending, ensure_ascii=False)
+            pending.flush()
+            os.fsync(pending.fileno())
+            os.replace(pending.name, path)
+        finally:
+            Path(pending.name).unlink(missing_ok=True)
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def station_name(value, label="Le nom de la pièce", limit=50):
+    if (not isinstance(value, str) or not value.isprintable()
+            or not 1 <= len(value.strip().encode()) <= limit):
+        raise StationError(f"{label} doit contenir entre 1 et {limit} octets de texte.")
+    return value.strip()
+
+
+def local_path(value, allow_root=False):
+    if value == "" and allow_root:
+        return value
+    if (not isinstance(value, str) or not value or len(value) > 4096
+            or "://" in value or value.startswith("/")
+            or any(part in ("", ".", "..") for part in value.split("/"))
+            or any(char in value for char in "\n\r\0")):
+        raise StationError("Chemin de bibliothèque invalide.")
+    return value
+
+
+def flag(value):
+    if not isinstance(value, bool):
+        raise StationError("Ce réglage doit être activé ou désactivé.")
+    return value
+
+
+def station_preferences(data, previous):
+    airplay_name = station_name(data.get("airplayName", previous["airplayName"]), "Le nom AirPlay")
+    if any(token in airplay_name for token in ("%", '"', "\\", "${")):
+        raise StationError("Le nom AirPlay contient un caractère réservé.")
+    return {
+        **previous,
+        "name": station_name(data.get("name"), "Le nom de la pièce"),
+        "airplayName": airplay_name,
+        "bluetoothName": station_name(data.get("bluetoothName", previous["bluetoothName"]),
+                                      "Le nom Bluetooth", limit=248),
+        "airplayEnabled": flag(data.get("airplayEnabled")),
+    }
+
+
+def integer(value, lower, upper):
+    if isinstance(value, bool) or not isinstance(value, int) or not lower <= value <= upper:
+        raise StationError(f"Saisissez un nombre entier entre {lower} et {upper}.")
+    return value
+
+
+def seek_value(value):
+    if isinstance(value, bool) or not isinstance(value, (float, int)) or not 0 <= value < 10**7:
+        raise StationError("Position de lecture invalide.")
+    return value
+
+
+def config_string(value):
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+class Station:
+    def __init__(self, *, state, runtime, music, name, device, desktop=False, backend=None, bluetooth=False):
+        self.lock = threading.RLock()
+        self.state_dir = state
+        self.runtime = runtime
+        self.music = music
+        self.backend = backend or ("pulse" if desktop else "alsa")
+        self.initial_device = device if self.backend == "alsa" else "default"
+        self.output_key = "pulseOutput" if self.backend == "pulse" else "alsaOutput"
+        self.config_path = state / "settings.json"
+        self.episodes_path = state / "episodes.json"
+        self.preferences = {"name": station_name(name), "airplayEnabled": True}
+        self.preferences.update(read_json(self.config_path))
+        self.preferences.setdefault("airplayName", self.preferences["name"])
+        self.preferences.setdefault("bluetoothName", self.preferences["name"])
+        self.device = self.preferences.get(self.output_key, self.initial_device)
+        self.bluetooth = BluetoothReceiver(self.device, enabled=bluetooth and self.backend == "alsa" and not desktop)
+        self.bluetooth_selected = False
+        self.episodes = read_json(self.episodes_path)
+        self.mpd_endpoint = self.runtime / "mpd.sock"
+        self.hook_endpoint = self.runtime / "events.sock"
+        self.mpd_binary = shutil.which(os.environ.get("AUDIO_STATION_MPD", "mpd"))
+        self.airplay_binary = shutil.which(os.environ.get("AUDIO_STATION_SHAIRPORT", "shairport-sync"))
+        self.browser_binary = None
+        if desktop and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+            self.browser_binary = shutil.which("chromium") or shutil.which("chromium-browser")
+        self.airplay_mode = "AirPlay"
+        if self.airplay_binary:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                version = subprocess.run([self.airplay_binary, "-V"], capture_output=True, text=True,
+                                         timeout=3, check=True)
+                if re.search(r"(?:^|-)AirPlay2(?:-|$)", version.stdout.strip()):
+                    self.airplay_mode = "AirPlay 2"
+        self.mpd_process = None
+        self.airplay_process = None
+        self.airplay_name = None
+        self.browser_process = None
+        self.external = None
+        self.generation = 0
+        self.airplay_active = False
+        self.retiring = []
+        self.attempt_mpd = 0
+        self.attempt_airplay = 0
+        self.initial_volume = (state / "mpd.state").exists()
+        self.queue_version = None
+        self.queue = []
+        self.closed = False
+        self.port = 0
+        self.state_lock = (state / "run.lock").open("a")
+        try:
+            fcntl.flock(self.state_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as err:
+            self.state_lock.close()
+            raise StationError("Audio Station utilise déjà ce dossier de données.") from err
+
+    def _start_mpd(self):
+        output = ""
+        if self.backend == "alsa":
+            output = f"  device {config_string(self.device)}\n"
+        elif self.backend == "pulse" and self.device != "default":
+            output = f"  sink {config_string(self.device)}\n"
+        config = self.runtime / "mpd.conf"
+        config.write_text(
+            f"music_directory {config_string(self.music)}\n"
+            f"db_file {config_string(self.state_dir / 'mpd.db')}\n"
+            f"state_file {config_string(self.state_dir / 'mpd.state')}\n"
+            'state_file_interval "10"\nrestore_paused "yes"\nauto_update "no"\n'
+            'follow_inside_symlinks "no"\nfollow_outside_symlinks "no"\n'
+            f"bind_to_address {config_string(self.mpd_endpoint)}\n"
+            'zeroconf_enabled "no"\n'
+            f'audio_output {{\n  type "{self.backend}"\n  name "Audio Station"\n'
+            f'  mixer_type "software"\n{output}}}\n', encoding="utf-8",
+        )
+        self.mpd_endpoint.unlink(missing_ok=True)
+        self.mpd_process = subprocess.Popen([self.mpd_binary, "--no-daemon", "--stderr", str(config)])
+        self.queue_version = None
+
+    def _audio_environment(self):
+        if self.backend == "pulse" and self.device != "default":
+            return {**os.environ, "PULSE_SINK": self.device}
+        return None
+
+    def _start_airplay(self):
+        self.generation += 1
+        name = self.preferences["airplayName"]
+        args = (sys.executable, str(HOOK), str(self.hook_endpoint), str(self.generation))
+        start = config_string(shlex.join((*args, "start")))
+        end = config_string(shlex.join((*args, "end")))
+        backend = "pa" if self.backend == "pulse" else "alsa"
+        output = f'alsa = {{ output_device = {config_string(self.device)}; }};\n' if backend == "alsa" else ""
+        config = self.runtime / "shairport.conf"
+        config.write_text(
+            f'general = {{ name = {config_string(name)}; '
+            f'output_backend = "{backend}"; }};\n'
+            f'{output}'
+            f'sessioncontrol = {{ run_this_before_play_begins = {start}; '
+            f'run_this_after_play_ends = {end}; wait_for_completion = "yes"; }};\n',
+            encoding="utf-8",
+        )
+        self.airplay_process = subprocess.Popen([self.airplay_binary, "-c", str(config)],
+                                                env=self._audio_environment())
+        self.airplay_name = name
+
+    def _mpd(self):
+        client = Mpd(self.mpd_endpoint)
+        try:
+            if not self.initial_volume:
+                client.command("setvol", 35)
+                self.initial_volume = True
+            return client
+        except BaseException:
+            client.__exit__(None, None, None)
+            raise
+
+    @staticmethod
+    def _running(process):
+        return process is not None and process.poll() is None
+
+    def _terminate_airplay(self):
+        self.generation += 1
+        if self._running(self.airplay_process):
+            self.airplay_process.terminate()
+            self.retiring.append((self.airplay_process, time.monotonic() + 4))
+        self.airplay_process = None
+        self.airplay_name = None
+        self.airplay_active = False
+
+    def _terminate_browser(self):
+        if self._running(self.browser_process):
+            self.browser_process.terminate()
+            self.retiring.append((self.browser_process, time.monotonic() + 5))
+        self.browser_process = None
+        self.external = None
+
+    def maintain(self):
+        with self.lock:
+            if self.closed:
+                return
+            now = time.monotonic()
+            if self.bluetooth_selected and not self.bluetooth.status()["active"]:
+                self.bluetooth_selected = False
+                self.attempt_airplay = 0
+                try:
+                    self.bluetooth.stop()
+                except BluetoothError as error:
+                    LOG.warning("Arrêt Bluetooth après l’interruption du récepteur : %s", error)
+            self.retiring = [(proc, deadline) for proc, deadline in self.retiring if self._running(proc)]
+            for proc, deadline in self.retiring:
+                if now > deadline:
+                    with contextlib.suppress(ProcessLookupError):
+                        proc.kill()
+            if (self.mpd_binary and not self._running(self.mpd_process)
+                    and not self.retiring and now >= self.attempt_mpd):
+                self.attempt_mpd = now + 8
+                try:
+                    self._start_mpd()
+                except OSError:
+                    LOG.exception("Impossible de démarrer MPD")
+            if (self._running(self.airplay_process) and not self.airplay_active
+                    and self.airplay_name != self.preferences["airplayName"]):
+                self._terminate_airplay()
+                self.attempt_airplay = 0
+            if not self._running(self.airplay_process):
+                self.airplay_active = False
+                if (self.airplay_binary and self.preferences["airplayEnabled"]
+                        and not self.bluetooth.status()["active"]
+                        and not self.retiring and now >= self.attempt_airplay):
+                    self.attempt_airplay = now + 8
+                    try:
+                        self._start_airplay()
+                    except OSError:
+                        LOG.exception("Impossible de démarrer Shairport Sync")
+            if not self._running(self.browser_process):
+                self.external = None
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            try:
+                self.bluetooth.stop()
+            except BluetoothError as error:
+                LOG.warning("Arrêt Bluetooth : %s", error)
+            self._terminate_airplay()
+            self._terminate_browser()
+            processes = [proc for proc, _ in self.retiring]
+            if self._running(self.mpd_process):
+                self.mpd_process.terminate()
+                processes.append(self.mpd_process)
+        for proc in processes:
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        self.state_lock.close()
+
+    def airplay_event(self, generation, event):
+        if generation != self.generation:
+            return
+        with self.lock:
+            if self.closed or generation != self.generation or not self._running(self.airplay_process):
+                return
+            if event == "end":
+                self.airplay_active = False
+            elif event == "start":
+                self.airplay_active = True
+                self._terminate_browser()
+                try:
+                    with self._mpd() as mpd:
+                        mpd.command("stop")
+                except (MpdError, OSError):
+                    LOG.warning("MPD indisponible au démarrage de la diffusion AirPlay")
+
+    def _select_player(self):
+        if self.bluetooth.status()["active"]:
+            raise StationError("Quittez le mode Bluetooth pour reprendre le lecteur.", 409)
+        if self.airplay_active:
+            raise StationError("Terminez la diffusion AirPlay sur l’appareil Apple.", 409)
+        if self.external:
+            raise StationError("Fermez le service web pour reprendre le lecteur.", 409)
+
+    def _track(self, row):
+        result = track(row)
+        parsed = urlsplit(result["path"])
+        if parsed.hostname == "127.0.0.1" and parsed.path.startswith("/stream/"):
+            episode = self.episodes.get(parsed.path.removeprefix("/stream/"), {})
+            result.update(title=episode.get("title", "Épisode de podcast"),
+                          artist=episode.get("artist", ""),
+                          duration=result["duration"] or episode.get("duration", 0),
+                          source="podcast", path=None)
+        return result
+
+    def _snapshot(self):
+        airplay_available = self._running(self.airplay_process)
+        bluetooth = self.bluetooth.status()
+        if not bluetooth["active"]:
+            bluetooth["name"] = self.preferences["bluetoothName"]
+        mpd_available = False
+        status = stats = {}
+        current = None
+        try:
+            with self._mpd() as mpd:
+                status = dict(mpd.command("status"))
+                stats = dict(mpd.command("stats"))
+                mpd_available = True
+                rows = records(mpd.command("currentsong"))
+                current = self._track(rows[0]) if rows else None
+                version = status.get("playlist")
+                if version != self.queue_version:
+                    self.queue = [self._track(row) for row in records(mpd.command("playlistinfo", "0:200"))]
+                    self.queue_version = version
+        except (OSError, MpdError):
+            self.queue = []
+            self.queue_version = None
+        playback = {"play": "playing", "pause": "paused"}.get(status.get("state"), "idle")
+        source = current["source"] if current else None
+        if bluetooth["active"]:
+            source, playback, current = "bluetooth", "external", None
+        elif self.airplay_active:
+            source, playback, current = "airplay", "playing", None
+        elif self.external:
+            source, playback, current = "web", "external", None
+        volume = int(status.get("volume", -1))
+        return {
+            **self.preferences,
+            "demo": False, "device": "Sortie du bureau" if self.backend == "pulse" and self.device == "default" else self.device,
+            "musicDirectory": str(self.music), "mpdAvailable": mpd_available, "desktop": bool(self.browser_binary),
+            "airplayAvailable": airplay_available, "airplayMode": self.airplay_mode,
+            "airplayAdvertisedName": self.airplay_name if airplay_available else None,
+            "bluetooth": bluetooth,
+            "external": self.external, "source": source, "playback": playback, "current": current,
+            "elapsed": seconds(status.get("elapsed")), "volume": volume if volume >= 0 else None,
+            "repeat": status.get("repeat") == "1", "shuffle": status.get("random") == "1",
+            "queue": self.queue, "queueLength": int(status.get("playlistlength", 0)),
+            "indexing": "updating_db" in status, "libraryCount": int(stats.get("songs", 0)),
+            "playerError": status.get("error", ""),
+        }
+
+    def snapshot(self):
+        with self.lock:
+            return self._snapshot()
+
+    def library(self, path, query, offset):
+        path = local_path(path, allow_root=True)
+        with Mpd(self.mpd_endpoint) as mpd:
+            if query:
+                literal = argument(query)
+                # MPD combines filters with AND and negation. Match either the tags or the filename.
+                expression = f"(!((!(any contains {literal})) AND (!(file contains {literal}))))"
+                result = records(mpd.command("search", expression, "window", f"{offset}:{offset + PAGE + 1}"))
+                page = [track(row) for row in result[:PAGE]]
+                return {"directories": [], "tracks": page, "more": len(result) > PAGE}
+            result = records(mpd.command("lsinfo", *((path,) if path else ())),
+                             ("file", "directory", "playlist"))
+        directories = sorted((row["directory"] for row in result if "directory" in row), key=str.casefold)
+        tracks = [track(row) for row in result if "file" in row]
+        return {"directories": directories, "tracks": tracks[offset:offset + PAGE],
+                "more": len(tracks) > offset + PAGE}
+
+    def artwork(self, song_id):
+        with Mpd(self.mpd_endpoint) as mpd:
+            rows = records(mpd.command("playlistid", song_id))
+            if rows:
+                path = rows[0]["file"]
+                if "://" not in path:
+                    return mpd.cover(path)
+        return None
+
+    def episode(self, key):
+        entry = self.episodes.get(key)
+        return entry and entry["media"]
+
+    def play_episode(self, episode, immediate):
+        with self.lock:
+            if immediate:
+                self._select_player()
+            key = episode["key"]
+            if self.episodes.get(key) != episode:
+                updated = {**self.episodes, key: episode}
+                save_json(self.episodes_path, updated)
+                self.episodes = updated
+            uri = f"http://127.0.0.1:{self.port}/stream/{key}"
+            with self._mpd() as mpd:
+                identifier = dict(mpd.command("addid", uri))["id"]
+                if immediate:
+                    mpd.command("playid", identifier)
+
+    def settings(self, data):
+        with self.lock:
+            updated = station_preferences(data, self.preferences)
+            if updated != self.preferences:
+                save_json(self.config_path, updated)
+                toggle_airplay = updated["airplayEnabled"] != self.preferences["airplayEnabled"]
+                self.preferences = updated
+                if toggle_airplay:
+                    self._terminate_airplay()
+                    self.attempt_airplay = 0
+
+    def outputs(self):
+        with self.lock:
+            error = ""
+            try:
+                if self.backend == "alsa":
+                    choices = alsa_outputs()
+                elif self.backend == "pulse":
+                    choices = pulse_outputs()
+                else:
+                    raise OutputDiscoveryError("La sélection des sorties est indisponible sur cette station.")
+            except OutputDiscoveryError as cause:
+                choices, error = {}, str(cause)
+            if self.initial_device not in choices and self.backend == "alsa":
+                choices[self.initial_device] = f"Sortie configurée ({self.initial_device})"
+            if self.device not in choices:
+                choices[self.device] = f"Sortie mémorisée ({self.device})"
+            return {
+                "available": not error,
+                "current": self.device,
+                "outputs": [{"id": output, "label": label} for output, label in choices.items()],
+                "error": error,
+            }
+
+    def select_output(self, data):
+        device = data.get("device")
+        with self.lock:
+            state = self.outputs()
+            if not state["available"]:
+                raise StationError(state["error"], 503)
+            if device == self.device:
+                return state
+            if not any(device == item["id"] for item in state["outputs"]):
+                raise StationError("Cette sortie audio n’est plus disponible.", 409)
+            self._select_player()
+            self._terminate_airplay()
+            self.attempt_airplay = self.attempt_mpd = 0
+            if self._running(self.mpd_process):
+                self.mpd_process.terminate()
+                try:
+                    self.mpd_process.wait(timeout=5)
+                except subprocess.TimeoutExpired as error:
+                    raise StationError("Le lecteur se ferme. Réessayez dans quelques secondes.", 409) from error
+            # Un arrêt normal de MPD enregistre la file et la position dans son fichier d’état.
+            updated = {**self.preferences, self.output_key: device}
+            save_json(self.config_path, updated)
+            self.preferences = updated
+            self.device = self.bluetooth.device = device
+            return {**state, "current": device}
+
+    def bluetooth_action(self, data):
+        action = data.get("action")
+        with self.lock:
+            try:
+                if action == "disable":
+                    self.bluetooth.stop()
+                    self.bluetooth_selected = False
+                    self.attempt_airplay = 0
+                elif action == "pair":
+                    self.bluetooth.pair()
+                elif action == "enable":
+                    status = self.bluetooth.status()
+                    if status["active"]:
+                        return
+                    if not status["available"]:
+                        raise StationError(status["error"] or "Le récepteur Bluetooth est indisponible.", 503)
+                    self._select_player()
+                    if self._running(self.mpd_process):
+                        with self._mpd() as mpd:
+                            mpd.command("stop")
+                    receiver = self.airplay_process
+                    self._terminate_airplay()
+                    self.attempt_airplay = 0
+                    if self._running(receiver):
+                        try:
+                            receiver.wait(timeout=4)
+                        except subprocess.TimeoutExpired as error:
+                            raise StationError("AirPlay se ferme. Réessayez dans quelques secondes.", 409) from error
+                    self.bluetooth.start(self.preferences["bluetoothName"])
+                    self.bluetooth_selected = True
+                else:
+                    raise StationError("Commande Bluetooth inconnue.")
+            except BluetoothError as error:
+                raise StationError(str(error), 409) from error
+
+    def external_action(self, data):
+        provider = data.get("provider")
+        with self.lock:
+            if provider == "close":
+                self._terminate_browser()
+                return
+            url = provider_url(provider, data.get("url", ""))
+            if not self.browser_binary:
+                raise StationError("Le navigateur du Pi nécessite Raspberry Pi OS avec bureau.", 409)
+            if self.bluetooth.status()["active"]:
+                raise StationError("Quittez le mode Bluetooth avant d’ouvrir ce service.", 409)
+            if self.airplay_active:
+                raise StationError("Terminez la diffusion AirPlay avant d’ouvrir ce service.", 409)
+            with self._mpd() as mpd:
+                mpd.command("stop")
+            if self.external != provider:
+                previous = self.browser_process
+                self._terminate_browser()
+                if previous is not None:
+                    try:
+                        previous.wait(timeout=3)
+                    except subprocess.TimeoutExpired as err:
+                        raise StationError("Chromium est en cours de fermeture. Réessayez.", 409) from err
+            profile = self.state_dir / "chromium"
+            command = [self.browser_binary, f"--user-data-dir={profile}", "--no-first-run", "--new-window", url]
+            process = subprocess.Popen(command, env=self._audio_environment())
+            if not self._running(self.browser_process):
+                self.browser_process = process
+            self.external = provider
+
+    def player_action(self, data):
+        action, value = data.get("action"), data.get("value")
+        with self.lock, self._mpd() as mpd:
+            if action in {"toggle", "next", "previous", "seek", "play-id", "play-track"}:
+                self._select_player()
+            if action == "toggle":
+                state = dict(mpd.command("status"))["state"]
+                if state == "stop":
+                    mpd.command("play")
+                else:
+                    mpd.command("pause", int(state == "play"))
+            elif action in {"stop", "next", "previous", "clear", "update"}:
+                mpd.command(action)
+            elif action in {"add-track", "play-track"}:
+                path = local_path(value)
+                match = records(mpd.command("find", "file", path))
+                if not any(row["file"] == path for row in match):
+                    raise StationError("Ce titre ne figure plus dans la bibliothèque.", 404)
+                identifier = dict(mpd.command("addid", path))["id"]
+                if action == "play-track":
+                    mpd.command("playid", identifier)
+            elif action in {"play-id", "remove-id"}:
+                command = "playid" if action == "play-id" else "deleteid"
+                mpd.command(command, integer(value, 0, 2**31 - 1))
+            elif action == "volume":
+                mpd.command("setvol", integer(value, 0, 100))
+            elif action == "seek":
+                mpd.command("seekcur", seek_value(value))
+            elif action in {"repeat", "shuffle"}:
+                mpd.command("repeat" if action == "repeat" else "random", int(flag(value)))
+            else:
+                raise StationError("Commande audio inconnue.")

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+variables=()
+for name in DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP; do
+    if [[ -n ${!name-} ]]; then
+        variables+=("$name")
+    fi
+done
+
+systemctl --user unset-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY
+if (("${#variables[@]}")); then
+    systemctl --user import-environment "${variables[@]}"
+fi
+systemctl --user daemon-reload
+systemctl --user restart audio-station-desktop.service

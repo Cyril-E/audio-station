@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Audio Station
+Exec=/opt/audio-station/start-desktop
+Terminal=false

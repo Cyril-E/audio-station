@@ -1,0 +1,11 @@
+[Unit]
+Description=Surveiller les demandes de mise à jour d’Audio Station
+
+[Path]
+PathExists=/var/spool/audio-station-updates/update-request.json
+Unit=audio-station-update.service
+TriggerLimitIntervalSec=60s
+TriggerLimitBurst=5
+
+[Install]
+WantedBy=multi-user.target

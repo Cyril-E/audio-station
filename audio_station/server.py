@@ -1,0 +1,366 @@
+import argparse
+import contextlib
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import logging
+import mimetypes
+import os
+from pathlib import Path
+import re
+import signal
+import socketserver
+import tempfile
+import threading
+from urllib.parse import parse_qs, urlsplit
+
+from . import podcasts
+from .auth import Authentication, AuthError, USERNAME, session_cookie, session_token
+from .demo import DemoStation
+from .mpd import MpdError
+from .station import Station, StationError, flag, integer, station_name
+from .updates import UpdateError, current_version, request_update, update_status
+
+
+LOG = logging.getLogger(__name__)
+WEB = Path(__file__).with_name("web").resolve()
+STREAM_ID = re.compile(r"/stream/([a-f0-9]{32})")
+RANGE = re.compile(r"bytes=(?:\d+-\d*|-\d+)")
+MAX_BODY = 12 * 1024
+
+
+class HookHandler(socketserver.StreamRequestHandler):
+    def handle(self):
+        self.request.settimeout(6)
+        try:
+            raw = self.rfile.readline(60)
+            generation, event = raw.decode("ascii").strip().split()
+            self.server.station.airplay_event(int(generation), event)
+            self.wfile.write(b"1")
+        except (OSError, ValueError):
+            LOG.debug("Événement AirPlay incomplet")
+
+
+class Hooks(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address, station, auth):
+        super().__init__(address, Request)
+        self.station = station
+        self.auth = auth
+        self.demo = isinstance(station, DemoStation)
+        self.state_dir = None if self.demo else station.state_dir
+        self.version = current_version()
+
+
+class Request(BaseHTTPRequestHandler):
+    server_version = "AudioStation"
+
+    def setup(self):
+        self.request.settimeout(18)
+        super().setup()
+
+    def log_message(self, *_):
+        pass
+
+    def _headers(self, status, content_type, length=None, extra=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        if length is not None:
+            self.send_header("Content-Length", str(length))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; "
+                         "object-src 'none'; base-uri 'none'; form-action 'self'; "
+                         "style-src 'self' 'unsafe-inline'")
+        self.send_header("Cache-Control", "no-cache" if content_type.startswith(("text/html", "text/css",
+                         "text/javascript", "font/", "image/")) else "no-store")
+        for key, value in (extra or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+
+    def _send(self, status, value, content_type="application/json; charset=utf-8", extra=None):
+        self._headers(status, content_type, len(value), extra)
+        if self.command != "HEAD":
+            self.wfile.write(value)
+
+    def _json(self, value, status=200, extra=None):
+        encoded = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
+        self._send(status, encoded, extra=extra)
+
+    def _auth_status(self, token=None):
+        auth = self.server.auth
+        if auth is None:
+            return {"authenticated": True, "passwordChangeRequired": False,
+                    "demo": True, "username": USERNAME}
+        if token is None:
+            token = session_token(self.headers.get("Cookie", ""))
+        return auth.status(token)
+
+    def _state(self):
+        return {**self.server.station.snapshot(), "version": self.server.version}
+
+    def _authorize(self):
+        status = self._auth_status()
+        if not status["authenticated"]:
+            raise AuthError("Connectez-vous à la station.", 401, "authentication_required")
+        if status["passwordChangeRequired"]:
+            raise AuthError("Modifiez le mot de passe initial pour utiliser la station.",
+                            403, "password_change_required")
+
+    def _auth_action(self, path, data):
+        auth = self.server.auth
+        if auth is None:
+            raise AuthError("Le compte n’est pas utilisé dans l’aperçu local.", 403, "auth_disabled")
+        token = session_token(self.headers.get("Cookie", ""))
+        peer = self.client_address[0]
+        if path == "/api/auth/login":
+            token = auth.login(data.get("username"), data.get("password"), peer)
+        elif path == "/api/auth/password":
+            token = auth.change_password(token, data.get("currentPassword"), data.get("newPassword"), peer)
+        else:
+            auth.logout(token)
+            token = ""
+        secure = urlsplit(self.headers.get("Origin", "")).scheme == "https"
+        self._json(self._auth_status(token), extra={"Set-Cookie": session_cookie(token, secure=secure)})
+
+    def _stream(self, key):
+        if self.client_address[0] != "127.0.0.1" or not isinstance(self.server.station, Station):
+            self._json({"error": "Flux introuvable."}, 404)
+            return
+        url = self.server.station.episode(key)
+        if not url:
+            self._json({"error": "Épisode introuvable."}, 404)
+            return
+        byte_range = self.headers.get("Range")
+        if byte_range and not RANGE.fullmatch(byte_range):
+            self._json({"error": "Plage audio invalide."}, 416)
+            return
+        with podcasts.open_public(url, byte_range) as (_, audio):
+            if audio.status not in (200, 206, 416):
+                self._json({"error": "L’hébergeur ne fournit pas l’épisode."}, 502)
+                return
+            headers = {key: audio.getheader(key) for key in ("Content-Range", "Accept-Ranges")
+                       if audio.getheader(key)}
+            length = audio.getheader("Content-Length")
+            content_type = audio.getheader("Content-Type") or "application/octet-stream"
+            if content_type.startswith(("text/", "application/json", "image/", "video/")):
+                self._json({"error": "Le lien ne fournit pas un fichier audio."}, 502)
+                return
+            self._headers(audio.status, content_type, length, headers)
+            if self.command != "HEAD":
+                try:
+                    while block := audio.read(64 * 1024):
+                        self.wfile.write(block)
+                except (OSError, http.client.HTTPException):
+                    self.close_connection = True
+
+    def _static(self, path):
+        name = "/index.html" if path == "/" else path
+        file = (WEB / name.lstrip("/")).resolve()
+        if not file.is_relative_to(WEB) or not file.is_file():
+            self._json({"error": "Page introuvable."}, 404)
+            return
+        mime = mimetypes.guess_type(str(file))[0] or "application/octet-stream"
+        if mime.startswith("text/"):
+            mime += "; charset=utf-8"
+        self._send(200, file.read_bytes(), mime)
+
+    def _get(self):
+        parsed = urlsplit(self.path)
+        station = self.server.station
+        if match := STREAM_ID.fullmatch(parsed.path):
+            self._stream(match[1])
+            return
+        if not parsed.path.startswith("/api/"):
+            self._static(parsed.path)
+            return
+        if parsed.path == "/api/auth/session":
+            self._json(self._auth_status())
+            return
+        self._authorize()
+        query = parse_qs(parsed.query, max_num_fields=12)
+
+        def param(key, default=""):
+            return query.get(key, [default])[0]
+
+        if parsed.path == "/api/state":
+            self._json(self._state())
+        elif parsed.path == "/api/outputs":
+            self._json(station.outputs())
+        elif parsed.path == "/api/update":
+            self._json(update_status(self.server.state_dir, demo=self.server.demo))
+        elif parsed.path == "/api/library":
+            offset = integer(int(param("offset", "0")), 0, 10**6)
+            self._json(station.library(param("path"), param("q").strip()[:120], offset))
+        elif parsed.path == "/api/podcasts/search":
+            self._json(podcasts.search(param("q"), param("country", "FR").upper()))
+        elif parsed.path == "/api/podcasts/feed":
+            feed = podcasts.feed(param("url"))
+            entries = [{key: value for key, value in episode.items() if key != "media"}
+                       for episode in feed["episodes"]]
+            self._json(dict(feed, episodes=entries))
+        elif art := re.fullmatch(r"/api/art/([0-9]{1,10})", parsed.path):
+            image = station.artwork(int(art[1]))
+            if image and image.startswith(b"\xff\xd8\xff"):
+                self._send(200, image, "image/jpeg")
+            elif image and image.startswith(b"\x89PNG\r\n\x1a\n"):
+                self._send(200, image, "image/png")
+            elif image and image.startswith(b"RIFF") and image[8:12] == b"WEBP":
+                self._send(200, image, "image/webp")
+            else:
+                self._json({"error": "Pochette indisponible."}, 404)
+        else:
+            self._json({"error": "Adresse inconnue."}, 404)
+
+    def _post(self):
+        origin = self.headers.get("Origin")
+        host = self.headers.get("Host", "").lower()
+        if (self.headers.get("X-Audio-Station") != "1"
+                or self.headers.get("Sec-Fetch-Site") == "cross-site"
+                or origin and origin.lower() not in (f"http://{host}", f"https://{host}")):
+            self._json({"error": "Cette commande doit provenir de l’interface Audio Station."}, 403)
+            return
+        auth_action = self.path in ("/api/auth/login", "/api/auth/password", "/api/auth/logout")
+        if not auth_action:
+            self._authorize()
+        if self.headers.get_content_type() != "application/json":
+            self._json({"error": "Envoyez une commande JSON."}, 415)
+            return
+        length = int(self.headers.get("Content-Length", 0))
+        if not 0 < length <= MAX_BODY:
+            self._json({"error": "Commande vide ou trop volumineuse."}, 413)
+            return
+        data = json.loads(self.rfile.read(length))
+        if not isinstance(data, dict):
+            raise StationError("Commande invalide.")
+        if auth_action:
+            self._auth_action(self.path, data)
+            return
+        station = self.server.station
+        if self.path == "/api/player":
+            station.player_action(data)
+        elif self.path == "/api/settings":
+            station.settings(data)
+        elif self.path == "/api/external":
+            station.external_action(data)
+        elif self.path == "/api/bluetooth":
+            station.bluetooth_action(data)
+        elif self.path == "/api/outputs":
+            self._json(station.select_output(data))
+            return
+        elif self.path == "/api/update":
+            self._json(request_update(self.server.state_dir, data, demo=self.server.demo))
+            return
+        elif self.path == "/api/podcasts/play":
+            immediate = flag(data.get("immediate"))
+            feed = podcasts.feed(data.get("feed", ""))
+            episode = next((entry for entry in feed["episodes"] if entry["key"] == data.get("key")), None)
+            if episode is None:
+                raise StationError("Cet épisode ne figure plus dans le flux.", 404)
+            station.play_episode(episode, immediate)
+        else:
+            self._json({"error": "Adresse inconnue."}, 404)
+            return
+        self._json(self._state())
+
+    def _guard(self, operation):
+        try:
+            operation()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
+        except AuthError as error:
+            headers = {"Retry-After": "60"} if error.status == 429 else None
+            self._json({"error": str(error), "code": error.code}, error.status, headers)
+        except UpdateError as error:
+            self._json({"error": str(error)}, 409)
+        except StationError as error:
+            self._json({"error": str(error)}, error.status)
+        except podcasts.PodcastError as error:
+            self._json({"error": str(error)}, 422)
+        except (ValueError, TypeError) as error:
+            message = str(error) if isinstance(error, ValueError) and not isinstance(error, json.JSONDecodeError) else "Commande invalide."
+            self._json({"error": message}, 400)
+        except MpdError as error:
+            self._json({"error": f"Le lecteur a refusé la commande. {error}"}, 409)
+        except OSError:
+            LOG.exception("Le moteur audio est indisponible")
+            self._json({"error": "Le moteur audio est indisponible."}, 503)
+        except Exception:
+            LOG.exception("Erreur de traitement")
+            self._json({"error": "Une erreur interne a interrompu la commande."}, 500)
+
+    def do_GET(self):
+        self._guard(self._get)
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_POST(self):
+        self._guard(self._post)
+
+
+def _options():
+    parser = argparse.ArgumentParser(description="Audio Station")
+    parser.add_argument("--host", choices=("127.0.0.1", "0.0.0.0"), default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=os.environ.get("AUDIO_STATION_PORT", "8080"))
+    parser.add_argument("--state", type=Path, default=Path.home() / ".local/state/audio-station")
+    parser.add_argument("--music", type=Path, default=os.environ.get("AUDIO_STATION_MUSIC", "/srv/audio-station/music"))
+    parser.add_argument("--device", default=os.environ.get("AUDIO_STATION_ALSA", "default"))
+    parser.add_argument("--name", default=os.environ.get("AUDIO_STATION_NAME", "Cuisine"))
+    parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--desktop", action="store_true")
+    parser.add_argument("--bluetooth", action="store_true", default=os.environ.get("AUDIO_STATION_BLUETOOTH") == "1")
+    parser.add_argument("--audio-backend", choices=("alsa", "pulse", "null"))
+    return parser.parse_args()
+
+
+def main():
+    args = _options()
+    os.umask(0o077)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    name = station_name(args.name)
+    stop = threading.Event()
+
+    def on_signal(*_):
+        stop.set()
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, on_signal)
+
+    with contextlib.ExitStack() as resources:
+        authenticate = not args.demo or args.host != "127.0.0.1"
+        if authenticate:
+            args.state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if args.demo:
+            station = DemoStation(name)
+        else:
+            runtime = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="as-", dir="/tmp")))
+            station = Station(state=args.state.resolve(), runtime=runtime, music=args.music.resolve(),
+                              name=name, device=args.device, desktop=args.desktop, backend=args.audio_backend,
+                              bluetooth=args.bluetooth)
+            hooks = resources.enter_context(Hooks(str(station.hook_endpoint), HookHandler))
+            hooks.station = station
+            threading.Thread(target=hooks.serve_forever, daemon=True).start()
+            resources.callback(hooks.shutdown)
+            resources.callback(station.close)
+        auth = Authentication(args.state) if authenticate else None
+        server = resources.enter_context(Server((args.host, args.port), station, auth))
+        station.port = server.server_port
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        resources.callback(server.shutdown)
+        LOG.info("Audio Station écoute sur http://%s:%s", args.host, station.port)
+        if args.demo:
+            stop.wait()
+        else:
+            while not stop.is_set():
+                station.maintain()
+                stop.wait(0.5)
+
+
+if __name__ == "__main__":
+    main()

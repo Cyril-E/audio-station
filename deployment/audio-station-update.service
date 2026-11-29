@@ -1,0 +1,14 @@
+[Unit]
+Description=Installer une publication GitHub d’Audio Station
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -m audio_station.updates --install-request
+WorkingDirectory=/opt/audio-station
+StateDirectory=audio-station-updates
+StateDirectoryMode=0755
+PrivateTmp=true
+UMask=0077
+TimeoutStartSec=10min

@@ -1,0 +1,755 @@
+"use strict";
+
+const icons = {
+  wave: '<path d="M3 12h2m2-4v8m5-12v16m5-13v10m4-5h1"/>',
+  home: '<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
+  library: '<path d="M3 5h7l2 3h9v12H3z"/><path d="M7 13h10m-10 3h6"/>',
+  podcast: '<circle cx="12" cy="10" r="2"/><path d="M8 15a6 6 0 1 1 8 0m-9 4a10 10 0 1 1 10 0"/><path d="m10 15 1 6h2l1-6z"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="var(--icon-fill, currentColor)"/><circle cx="15" cy="17" r="2.5" fill="var(--icon-fill, currentColor)"/>',
+  speaker: '<rect x="6" y="2.5" width="12" height="19" rx="2"/><circle cx="12" cy="14.5" r="3.2"/><path d="M12 7h.01"/>',
+  disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M8 8a5.7 5.7 0 0 1 4-1.7m4 9.7a5.7 5.7 0 0 1-4 1.7"/>',
+  airplay: '<path d="M7 17H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-3m-5-3 5 7H7z"/>',
+  bluetooth: '<path d="m7 7 10 10-5 5V2l5 5L7 17"/>',
+  arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+  chevron: '<path d="m9 5 7 7-7 7"/>',
+  play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke-width="1.4"/>',
+  pause: '<path d="M9 5v14m6-14v14" stroke-width="3.4"/>',
+  previous: '<path d="M6 6v12m13-12L9 12l10 6z" fill="currentColor"/>',
+  next: '<path d="M18 6v12M5 6l10 6-10 6z" fill="currentColor"/>',
+  shuffle: '<path d="M3 6h3c4 0 5 12 11 12h4m-4-4 4 4-4 4M3 18h3c1.5 0 2.2-1.5 3-3m5-6c1-2 2-3 4-3h3m-4-4 4 4-4 4"/>',
+  repeat: '<path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h14M7 22l-4-4 4-4m14-3v4a3 3 0 0 1-3 3H4"/>',
+  trash: '<path d="M4 7h16M10 4h4m4 3-1 13H7L6 7m4 4v5m4-5v5"/>',
+  queue: '<path d="M4 6h16M4 12h16M4 18h10m3 3 4-3-4-3z"/>',
+  close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  volume: '<path d="M3 9h4l5-4v14l-5-4H3zm13 0a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>',
+  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14-5L3 9m0-5v5h5m-4 4a8 8 0 0 0 14 5l3-3m0 5v-5h-5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  note: '<path d="M10 18V6l9-2v12M10 8l9-2"/><ellipse cx="7" cy="18" rx="3" ry="2"/><ellipse cx="16" cy="16" rx="3" ry="2"/>',
+  monitor: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  video: '<rect x="3" y="5" width="18" height="14" rx="4"/><path d="m10 9 5 3-5 3z"/>',
+};
+
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+const text = (selector, value) => { $(selector).textContent = value; };
+const escape = (value = "") => String(value).replace(/[&<>"']/g, (char) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
+const timeText = (seconds) => {
+  const value = Math.max(0, Math.floor(seconds || 0));
+  const minutes = Math.floor(value / 60);
+  return `${minutes}:${String(value % 60).padStart(2, "0")}`;
+};
+
+const providers = {
+  youtube: { name: "YouTube", url: "https://www.youtube.com/", hosts: ["www.youtube.com", "youtube.com", "youtu.be"], icon: "video", tint: "rose", caption: "Vidéos et playlists dans le lecteur officiel." },
+  "youtube-music": { name: "YouTube Music", url: "https://music.youtube.com/", hosts: ["music.youtube.com"], icon: "disc", tint: "sand", caption: "Votre bibliothèque et vos playlists après connexion." },
+  "apple-music": { name: "Apple Music", url: "https://music.apple.com/fr/browse", hosts: ["music.apple.com"], icon: "note", tint: "lavender", caption: "Lecture avec abonnement et navigateur compatible." },
+};
+const pages = {
+  overview: ["À l’écoute", "Pilotez la musique de votre pièce."],
+  library: ["Bibliothèque NAS", "Parcourez la musique stockée sur votre réseau."],
+  podcasts: ["Podcasts", "Trouvez une émission et écoutez-la sur la station."],
+  services: ["Services", "Ouvrez vos playlists dans les lecteurs officiels."],
+  settings: ["Réglages", "Configurez cette station audio."],
+};
+let state = null;
+let activePage = "";
+let queueSignature = "";
+let artKey = "";
+let settingsDirty = false;
+let toastTimer;
+let requests = 0;
+let pending = 0;
+let changingBluetooth = false;
+let bluetoothError = "";
+let libraryVersion = 0;
+let podcastVersion = 0;
+let library = { path: "", query: "", offset: 0, rows: [], directories: [] };
+let podcast = { feed: "", data: null, visible: 25 };
+let session = null;
+let checkingSession = false;
+let outputInfo = null;
+let outputBusy = false;
+let releaseInfo = null;
+let updateBusy = false;
+const editing = new Set();
+
+function toast(message, error = false) {
+  const node = $("#toast");
+  node.textContent = message;
+  node.classList.toggle("error", error);
+  node.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { node.hidden = true; }, error ? 6500 : 2800);
+}
+
+async function api(path, data) {
+  const options = data === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Audio-Station": "1" },
+    body: JSON.stringify(data),
+  };
+  const response = await fetch(path, options);
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (!path.startsWith("/api/auth/") &&
+        (response.status === 401 || result.code === "password_change_required")) {
+      checkSession();
+    }
+    throw new Error(result.error || "La station ne répond pas.");
+  }
+  return result;
+}
+
+function canUseStation() {
+  return Boolean(session?.authenticated && !session.passwordChangeRequired);
+}
+
+function displayError(selector, message) {
+  const node = $(selector);
+  node.textContent = message;
+  node.hidden = !message;
+}
+
+function applySession(result) {
+  const previouslyOpen = canUseStation();
+  session = result;
+  const open = canUseStation();
+  $("#auth-screen").hidden = open;
+  $$("[data-session-only]").forEach((node) => { node.hidden = !open; });
+  $("#account-settings").hidden = Boolean(result.demo);
+  $("#auth-retry").hidden = true;
+  $("#login-form").hidden = result.authenticated;
+  $("#first-password-form").hidden = !result.passwordChangeRequired;
+  displayError("#auth-error", "");
+  if (!open) {
+    $$("dialog[open]").forEach((dialog) => dialog.close());
+    state = null;
+    settingsDirty = false;
+    outputInfo = releaseInfo = null;
+    requests++;
+    text("#auth-title", result.passwordChangeRequired ? "Choisir un mot de passe" : "Connexion");
+    text("#auth-detail", result.passwordChangeRequired
+      ? "Le premier accès demande un nouveau mot de passe d’au moins 12 caractères."
+      : "Le mot de passe initial est fourni lors de l’installation.");
+  } else if (!previouslyOpen) {
+    activePage = "";
+    navigate();
+    refresh();
+  }
+}
+
+async function checkSession() {
+  if (checkingSession) return;
+  checkingSession = true;
+  try {
+    applySession(await api("/api/auth/session"));
+  } catch (error) {
+    if (!canUseStation()) {
+      displayError("#auth-error", error.message);
+      text("#auth-detail", "Impossible d’accéder à la station.");
+      $("#auth-retry").hidden = false;
+    }
+  } finally {
+    checkingSession = false;
+  }
+}
+
+async function submitAuth(form, path, data, errorSelector) {
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  displayError(errorSelector, "");
+  try {
+    const result = await api(path, data);
+    form.reset();
+    applySession(result);
+    return true;
+  } catch (error) {
+    displayError(errorSelector, error.message);
+    return false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function logout() {
+  try {
+    applySession(await api("/api/auth/logout", {}));
+    $("#change-password-form").reset();
+    $("#first-password-form").reset();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+function renderOutputs() {
+  const select = $("#audio-output");
+  select.disabled = !outputInfo?.available || !outputInfo.outputs.length || outputBusy;
+  $("#apply-output").disabled = select.disabled || !select.value || select.value === outputInfo.current;
+  $("#refresh-outputs").disabled = outputBusy;
+}
+
+function displayOutputs(result) {
+  outputInfo = result;
+  const select = $("#audio-output");
+  select.replaceChildren(...(result.outputs.length
+    ? result.outputs.map((item) => new Option(item.label, item.id))
+    : [new Option("Aucune sortie détectée", "")]));
+  if (result.current) select.value = result.current;
+  text("#outputs-status", result.error || "");
+  renderOutputs();
+}
+
+async function detectOutputs(device) {
+  if (outputBusy) return;
+  outputBusy = true;
+  renderOutputs();
+  text("#outputs-status", device === undefined ? "Détection des sorties…" : "Changement de sortie…");
+  try {
+    const result = await api("/api/outputs", device === undefined ? undefined : { device });
+    if (!canUseStation()) return;
+    displayOutputs(result);
+    if (device !== undefined) {
+      toast("Sortie audio sélectionnée.");
+      refresh();
+    }
+  } catch (error) {
+    text("#outputs-status", error.message);
+  } finally {
+    outputBusy = false;
+    renderOutputs();
+  }
+}
+
+function updateInProgress() {
+  return ["queued", "installing"].includes(releaseInfo?.status);
+}
+
+function renderUpdate() {
+  text("#installed-version", releaseInfo?.version || state?.version || "—");
+  text("#latest-version", releaseInfo?.latest || "—");
+  const button = $("#install-update");
+  button.hidden = !releaseInfo?.available || !releaseInfo.canInstall;
+  button.disabled = updateBusy || updateInProgress();
+  button.textContent = releaseInfo?.latest ? `Installer v${releaseInfo.latest}` : "Installer la mise à jour";
+  $("#check-update").disabled = updateBusy || updateInProgress();
+}
+
+async function inspectUpdate(install = false) {
+  if (updateBusy) return;
+  updateBusy = true;
+  renderUpdate();
+  if (!updateInProgress()) text("#update-status", install ? "Demande d’installation…" : "Vérification sur GitHub…");
+  try {
+    releaseInfo = await api("/api/update", install ? { version: releaseInfo.latest } : undefined);
+    text("#update-status", releaseInfo.message ||
+      (releaseInfo.available ? "Une mise à jour est disponible." : "La station est à jour."));
+  } catch (error) {
+    if (!updateInProgress()) text("#update-status", error.message);
+  } finally {
+    updateBusy = false;
+    renderUpdate();
+  }
+}
+
+function setConnection(available) {
+  $("#connection").classList.toggle("live", available);
+  $("#room-dot").classList.toggle("on", available);
+  text("#connection span", available ? (state?.demo ? "Mode démo" : "En ligne") : "Hors connexion");
+  text("#room-status", available ? (state?.demo ? "Aperçu local" : "Station en ligne") : "Station indisponible");
+}
+
+function fill(range) {
+  range.style.setProperty("--fill", `${100 * Number(range.value) / Number(range.max || 100)}%`);
+}
+
+function renderPlayer() {
+  const { current, playback, source, volume, mpdAvailable, repeat, shuffle, bluetooth } = state;
+  const remote = {
+    airplay: {
+      icon: "airplay", tag: "AirPlay", title: "Diffusion AirPlay", status: "Diffusion en cours",
+      device: "l’appareil Apple",
+    },
+    web: {
+      icon: "monitor", tag: "Navigateur du Pi", title: providers[state.external]?.name || "Service web",
+      status: "Service ouvert", device: "le bureau du Pi",
+    },
+    bluetooth: {
+      icon: "bluetooth", tag: "Bluetooth", title: bluetooth?.name || state.bluetoothName || "Récepteur Bluetooth",
+      status: bluetooth?.pairing ? "Jumelage ouvert" : "Mode actif", device: "l’appareil connecté",
+    },
+  }[source];
+  const locked = Boolean(remote);
+  const playing = playback === "playing";
+  const tag = remote?.tag || { nas: "Bibliothèque NAS", podcast: "Podcast" }[source] || "Lecteur audio";
+  const sourceIcon = remote?.icon || (source === "podcast" ? "podcast" : "disc");
+  text("#now-source > span:last-child", tag);
+  $("#now-source > span:first-child").innerHTML = icon(sourceIcon);
+  text("#now-status", remote?.status || { playing: "En lecture", paused: "En pause", idle: "" }[playback]);
+  text("#now-album", current?.album || "");
+  text("#now-title", remote?.title || current?.title || "Rien en lecture");
+  text("#now-artist", remote ? `Pilotez la lecture et le volume depuis ${remote.device}.` :
+    current ? current.artist || "" : "Choisissez une source audio.");
+  $("#close-player").hidden = source !== "web";
+  $("#manage-bluetooth").hidden = source !== "bluetooth";
+  $("#cover > span").innerHTML = icon(sourceIcon);
+  const art = current?.source === "nas" && current.id !== null
+    ? state.demo ? "/assets/demo-cover.jpg" : `/api/art/${current.id}` : "";
+  const key = `${current?.path || ""}|${art}`;
+  if (artKey !== key) {
+    artKey = key;
+    const image = $("#artwork");
+    image.hidden = !art;
+    if (art) image.src = art;
+    else image.removeAttribute("src");
+  }
+
+  const seek = $("#seek");
+  const duration = current?.duration || 0;
+  seek.disabled = !duration || locked || !mpdAvailable;
+  if (!editing.has("seek")) {
+    seek.max = String(Math.ceil(duration) || 100);
+    seek.value = String(Math.min(duration, state.elapsed || 0));
+    fill(seek);
+    text("#elapsed", timeText(locked ? 0 : state.elapsed));
+  }
+  text("#duration", timeText(duration));
+  const errors = $("#play-error");
+  errors.textContent = state.playerError || (!mpdAvailable && !locked ? "Le moteur du lecteur est indisponible." : "");
+  errors.hidden = !errors.textContent;
+
+  const toggle = $('[data-command="toggle"]');
+  const label = playing ? "Mettre en pause" : "Lire";
+  toggle.title = label;
+  toggle.setAttribute("aria-label", label);
+  toggle.firstElementChild.innerHTML = icon(playing ? "pause" : "play");
+  for (const action of ["toggle", "next", "previous", "repeat", "shuffle"]) {
+    $(`[data-command="${action}"]`).disabled = locked || !mpdAvailable || !state.queueLength;
+  }
+  $('[data-command="repeat"]').setAttribute("aria-pressed", String(repeat));
+  $('[data-command="shuffle"]').setAttribute("aria-pressed", String(shuffle));
+
+  const volumeSlider = $("#volume");
+  volumeSlider.disabled = volume === null || locked;
+  if (!editing.has("volume")) {
+    volumeSlider.value = String(volume ?? 0);
+    fill(volumeSlider);
+    text("#volume-value", volume === null || source === "bluetooth" ? "–" : `${volume} %`);
+  }
+  const note = $("#volume-note");
+  note.hidden = !locked;
+  note.textContent = remote ? `Réglez le volume depuis ${remote.device}.` : "";
+}
+
+function renderQueue() {
+  const { queue, queueLength, current, demo, source } = state;
+  const locked = ["airplay", "web", "bluetooth"].includes(source);
+  const signature = JSON.stringify([queue, current?.id, locked, demo, state.mpdAvailable]);
+  if (signature !== queueSignature) {
+    queueSignature = signature;
+    $("#queue").innerHTML = queue.map((item, index) => {
+      const playing = item.id === current?.id;
+      const cover = demo && index === 0 && item.source === "nas" ? '<img src="/assets/demo-cover.jpg" alt="">' :
+        icon(item.source === "podcast" ? "podcast" : "note");
+      return `<li class="queue-row${playing ? " current" : ""}">
+        <button type="button" class="queue-play" data-play-id="${item.id}" aria-label="Lire ${escape(item.title)}"${locked || !state.mpdAvailable ? " disabled" : ""}>
+          <span class="queue-art preview-${index % 4}">${cover}</span>
+          <span class="queue-info"><strong>${escape(item.title)}</strong><small>${escape(item.artist || (item.source === "podcast" ? "Podcast" : "Bibliothèque NAS"))}</small></span>
+          <span class="queue-duration">${item.duration ? timeText(item.duration) : ""}</span>
+        </button>
+        <button type="button" class="icon-button queue-remove" data-remove-id="${item.id}" aria-label="Retirer ${escape(item.title)}" title="Retirer de la file">${icon("close")}</button>
+      </li>`;
+    }).join("");
+  }
+  $("#queue").hidden = !queue.length;
+  $("#queue-empty").hidden = Boolean(queue.length);
+  $("#clear-queue").disabled = !queueLength || !state.mpdAvailable;
+  text("#queue-count", queueLength ? `${queueLength} titre${queueLength > 1 ? "s" : ""}` : "Aucun titre");
+  $("#queue-note").hidden = queueLength <= queue.length;
+  text("#queue-note", `${queue.length} premiers titres affichés.`);
+}
+
+function renderBluetooth() {
+  const bluetooth = state?.bluetooth || {};
+  const { available, active, pairing } = bluetooth;
+  const name = bluetooth.name || state?.bluetoothName;
+  const label = name ? `« ${name} »` : "la station";
+  let description = "Vérification du récepteur…";
+  if (state) {
+    description = "Le récepteur Bluetooth est indisponible sur cette station.";
+    if (pairing) {
+      description = `La station est visible pendant la fenêtre de jumelage de deux minutes. Dans Réglages > Bluetooth sur l’iPhone, sélectionnez ${label}. Sur un autre appareil, ouvrez ses réglages Bluetooth.`;
+    } else if (active) {
+      description = `Reconnectez-vous à ${label} dans les réglages Bluetooth de votre appareil, ou lancez le jumelage pour un nouvel appareil.`;
+    } else if (available) {
+      description = "Activez le Bluetooth pour utiliser les enceintes depuis votre appareil. La station réserve alors sa sortie audio au Bluetooth jusqu’à la fin de ce mode.";
+    }
+  }
+  const detail = $("#bluetooth-detail");
+  if (detail.textContent !== description) detail.textContent = description;
+  text("#bluetooth-card-status", !state ? "Vérification…" : pairing ? "Jumelage ouvert" :
+    active ? "Mode actif" : available ? "Récepteur audio" : "Indisponible");
+  $("#bluetooth-card").classList.toggle("is-active", Boolean(active));
+  for (const action of ["enable", "disable", "pair"]) {
+    const button = $(`[data-bluetooth="${action}"]`);
+    button.hidden = action === "enable" ? Boolean(active) : !active;
+    button.disabled = changingBluetooth || (action === "enable" && !available) || (action === "pair" && pairing);
+  }
+  const error = $("#bluetooth-error");
+  const message = bluetoothError || bluetooth.error || "";
+  if (error.textContent !== message) error.textContent = message;
+  error.hidden = !message;
+  $$("#library [data-mode=play], #podcasts [data-mode=play]").forEach((button) => { button.disabled = Boolean(active); });
+}
+
+function render() {
+  setConnection(true);
+  text("#room-name", state.name);
+  text("#app-version", state.version ? `v${state.version}` : "");
+  $("#app-version").hidden = !state.version;
+  renderUpdate();
+  const bluetooth = state.bluetooth?.active;
+  const airplayName = state.airplayName ?? state.name;
+  const airplayAdvertisedName = state.airplayAdvertisedName || airplayName;
+  text("#airplay-card-status", !state.airplayEnabled ? "Désactivé" : bluetooth ? "Suspendu pendant le Bluetooth" :
+    state.airplayAvailable ? "Prêt à recevoir" : "Récepteur indisponible");
+  text("#library-card-status", state.indexing ? "Indexation en cours" :
+    state.libraryCount ? `${state.libraryCount} titre${state.libraryCount > 1 ? "s" : ""} indexé${state.libraryCount > 1 ? "s" : ""}` : "Musique du réseau");
+  text("#airplay-detail", !state.airplayEnabled
+    ? "Activez le récepteur dans les réglages de la station."
+    : bluetooth ? "Quittez le mode Bluetooth pour écouter avec AirPlay."
+    : state.demo ? `Le récepteur porte le nom « ${airplayAdvertisedName} » dans cette démonstration.`
+    : `Sur le même réseau, ouvrez le Centre de contrôle de votre iPhone, touchez l’icône AirPlay de la lecture et sélectionnez « ${airplayAdvertisedName} ».`);
+  text("#scan-label", state.indexing ? "Indexation…" : "Indexer le NAS");
+  $$('[data-command="update"]').forEach((button) => { button.disabled = state.indexing || !state.mpdAvailable; });
+  text("#setting-output", state.device);
+  text("#setting-music", state.musicDirectory);
+  text("#setting-engine", state.mpdAvailable ? "Disponible" : "Indisponible");
+  if (!settingsDirty) {
+    const fields = $("#settings-form").elements;
+    fields.name.value = state.name;
+    fields.airplayName.value = airplayName;
+    fields.bluetoothName.value = state.bluetoothName ?? state.name;
+    fields.airplayEnabled.checked = state.airplayEnabled;
+  }
+  text("#service-status", bluetooth ? "Quittez le mode Bluetooth pour ouvrir un service sur le Pi." :
+    state.external ? `${providers[state.external]?.name} est ouvert sur le Pi.` :
+    state.desktop ? "Chromium est disponible sur le Pi. Utilisez son bureau pour vous connecter et piloter la lecture." :
+    "La lecture sur le Pi nécessite une session Raspberry Pi OS avec bureau et Chromium.");
+  $$(".launch-pi").forEach((button) => { button.disabled = !state.desktop || bluetooth; });
+  $("#close-service").hidden = !state.external;
+  renderPlayer();
+  renderQueue();
+  renderBluetooth();
+}
+
+async function refresh() {
+  if (pending || !canUseStation()) return;
+  const request = ++requests;
+  try {
+    const updated = await api("/api/state");
+    if (request !== requests) return;
+    state = updated;
+    render();
+  } catch {
+    if (request === requests) setConnection(false);
+  }
+}
+
+async function change(path, payload, message, onError = (error) => toast(error.message, true)) {
+  const request = ++requests;
+  pending++;
+  try {
+    const updated = await api(path, payload);
+    if (request === requests) {
+      state = updated;
+      render();
+    }
+    if (message) toast(message);
+    return true;
+  } catch (error) {
+    onError(error);
+    return false;
+  } finally {
+    pending--;
+  }
+}
+const player = (action, value, message) => change("/api/player", { action, value }, message);
+
+async function changeBluetooth(action) {
+  changingBluetooth = true;
+  bluetoothError = "";
+  renderBluetooth();
+  const dialog = $("#bluetooth-dialog");
+  const changed = await change("/api/bluetooth", { action }, "", (error) => {
+    if (dialog.open) bluetoothError = error.message;
+    else toast(error.message, true);
+  });
+  changingBluetooth = false;
+  renderBluetooth();
+  if (changed && dialog.open) {
+    const next = { enable: "pair", disable: "enable", pair: "disable" }[action];
+    dialog.querySelector(`[data-bluetooth="${next}"]`).focus();
+  }
+}
+
+function resultRow(item, attrs, summary, iconName = "note") {
+  const title = escape(item.title);
+  return `<div class="result-row">
+    <span class="result-icon" data-icon="">${icon(iconName)}</span>
+    <span class="result-copy"><strong>${title}</strong><small>${escape(summary)}</small></span>
+    <span class="result-duration">${item.duration ? timeText(item.duration) : ""}</span>
+    <button class="icon-button" type="button" ${attrs} data-mode="add" title="Ajouter" aria-label="Ajouter ${title}">${icon("plus")}</button>
+    <button class="icon-button" type="button" ${attrs} data-mode="play" title="Écouter" aria-label="Écouter ${title}"${state?.bluetooth?.active ? " disabled" : ""}>${icon("play")}</button>
+  </div>`;
+}
+
+function renderLibrary() {
+  const parts = library.path ? library.path.split("/") : [];
+  const crumbs = ['<button class="text-button" type="button" data-folder="">Bibliothèque</button>'];
+  parts.forEach((part, index) => {
+    crumbs.push(icon("chevron"), `<button class="text-button" type="button" data-folder="${escape(parts.slice(0, index + 1).join("/"))}">${escape(part)}</button>`);
+  });
+  if (library.query) crumbs.push(icon("chevron"), `<span>Résultats pour « ${escape(library.query)} »</span>`);
+  $("#library-path").innerHTML = crumbs.join("");
+  const rows = library.directories.map((path) => `<button class="result-row" type="button" data-folder="${escape(path)}">
+    <span class="result-icon" data-icon="">${icon("library")}</span><span class="result-copy"><strong>${escape(path.split("/").at(-1))}</strong></span>${icon("chevron")}</button>`);
+  rows.push(...library.rows.map((item) => resultRow(item, `data-track="${escape(item.path)}"`,
+    [item.artist, item.album].filter(Boolean).join(" · "))));
+  $("#library-results").innerHTML = rows.join("") || `<p class="empty-message">${library.query || library.path
+    ? "Aucun titre trouvé." : "Aucun titre indexé. Vérifiez le montage du NAS, puis lancez l’indexation."}</p>`;
+  $("#library-more").hidden = !library.more;
+}
+
+async function loadLibrary({ path = library.path, query = library.query, append = false } = {}) {
+  const version = ++libraryVersion;
+  const offset = append ? library.offset + 100 : 0;
+  if (!append) {
+    $("#library-results").innerHTML = '<p class="empty-message">Chargement de la bibliothèque…</p>';
+    $("#library-more").hidden = true;
+  }
+  try {
+    const data = await api(`/api/library?${new URLSearchParams({ path, q: query, offset })}`);
+    if (version !== libraryVersion) return;
+    library = { path, query, offset, rows: append ? [...library.rows, ...data.tracks] : data.tracks,
+      directories: data.directories, more: data.more };
+    renderLibrary();
+  } catch (error) {
+    if (version === libraryVersion) $("#library-results").innerHTML = `<p class="empty-message">${escape(error.message)}</p>`;
+  }
+}
+
+function loadingPodcast() {
+  $("#podcast-results").innerHTML = '<p class="empty-message">Chargement des podcasts…</p>';
+  $("#podcast-more").hidden = true;
+}
+
+async function findPodcasts(query, country) {
+  const version = ++podcastVersion;
+  podcast = { feed: "", data: null, visible: 25 };
+  loadingPodcast();
+  try {
+    const shows = await api(`/api/podcasts/search?${new URLSearchParams({ q: query, country })}`);
+    if (version !== podcastVersion) return;
+    $("#podcast-results").innerHTML = shows.map((show) => `<button type="button" class="result-row" data-feed="${escape(show.feed)}">
+      <span class="result-icon" data-icon="">${icon("podcast")}</span>
+      <span class="result-copy"><strong>${escape(show.title)}</strong><small>${escape(show.artist)}</small></span>
+      ${icon("chevron")}</button>`).join("") || '<p class="empty-message">Aucun podcast public trouvé.</p>';
+  } catch (error) {
+    if (version === podcastVersion) $("#podcast-results").innerHTML = `<p class="empty-message">${escape(error.message)}</p>`;
+  }
+}
+
+function renderPodcast() {
+  const { data, visible } = podcast;
+  if (!data) return;
+  const rows = data.episodes.slice(0, visible).map((episode) => {
+    const date = new Date(episode.date);
+    return resultRow(episode, `data-episode="${episode.key}"`, Number.isNaN(date.valueOf()) ? "" :
+      new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" }).format(date), "podcast");
+  });
+  $("#podcast-results").innerHTML = `<div class="list-head"><h3>${escape(data.title)}</h3><p>${escape(data.artist)}</p></div>` +
+    (rows.join("") || '<p class="empty-message">Aucun épisode audio trouvé dans ce flux.</p>');
+  $("#podcast-more").hidden = visible >= data.episodes.length;
+}
+
+async function loadPodcast(feed) {
+  const version = ++podcastVersion;
+  loadingPodcast();
+  try {
+    const data = await api(`/api/podcasts/feed?${new URLSearchParams({ url: feed })}`);
+    if (version !== podcastVersion) return;
+    podcast = { feed, data, visible: 25 };
+    renderPodcast();
+  } catch (error) {
+    if (version === podcastVersion) $("#podcast-results").innerHTML = `<p class="empty-message">${escape(error.message)}</p>`;
+  }
+}
+
+function buildServices() {
+  $("#service-grid").innerHTML = Object.entries(providers).map(([id, service]) => `<form class="service-card panel" data-provider="${id}">
+    <span class="source-icon ${service.tint}" data-icon="">${icon(service.icon)}</span>
+    <h2>${service.name}</h2><p>${service.caption}</p>
+    <label for="${id}-url">Lien de playlist ou de titre</label>
+    <input type="url" name="url" id="${id}-url" maxlength="2048" placeholder="${id === "youtube" ? "https://www.youtube.com/…" : `${service.url.split("/").slice(0, 3).join("/")}/…`}">
+    <div class="service-buttons"><button class="button primary launch-pi" type="submit" disabled>Ouvrir sur le Pi</button>
+      <button class="button secondary" type="button" data-open-here>Ouvrir ici ${icon("arrow")}</button></div>
+  </form>`).join("");
+}
+
+function navigate() {
+  const hash = location.hash.slice(1) || "overview";
+  if (hash === "main") return;
+  const page = Object.hasOwn(pages, hash) ? hash : "overview";
+  if (activePage === page) return;
+  activePage = page;
+  $$("[data-page]").forEach((node) => { node.hidden = node.id !== page; });
+  $$("[data-route]").forEach((node) => {
+    if (node.dataset.route === page) node.setAttribute("aria-current", "page");
+    else node.removeAttribute("aria-current");
+  });
+  text("#page-title", pages[page][0]);
+  text("#page-subtitle", pages[page][1]);
+  document.title = page === "overview" ? "Audio Station" : `${pages[page][0]} · Audio Station`;
+  if (page === "library") loadLibrary();
+  if (page === "settings") {
+    detectOutputs();
+    inspectUpdate();
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const target = event.target.closest("button, a");
+  if (!target || target.disabled) return;
+  const data = target.dataset;
+  if ("logout" in data) logout();
+  if ("dismiss" in data) target.closest("dialog").close();
+  if (data.dialog) {
+    if (data.dialog === "bluetooth") {
+      bluetoothError = "";
+      renderBluetooth();
+    }
+    $(`#${data.dialog}-dialog`).showModal();
+  }
+  if (data.bluetooth) changeBluetooth(data.bluetooth);
+  if (data.command) {
+    const action = data.command;
+    const value = ["repeat", "shuffle"].includes(action) ? !state?.[action] : undefined;
+    const message = { update: "Indexation lancée.", clear: "File vidée." }[action];
+    player(action, value, message);
+    if (action === "update" && activePage === "library") setTimeout(() => loadLibrary(), 1000);
+  }
+  if ("playId" in data) player("play-id", Number(data.playId));
+  if ("removeId" in data) player("remove-id", Number(data.removeId));
+  if ("folder" in data) {
+    $("#library-search input").value = "";
+    loadLibrary({ path: data.folder, query: "" });
+  }
+  if ("track" in data) player(`${data.mode}-track`, data.track, data.mode === "add" ? "Titre ajouté à la file." : "");
+  if (data.feed) loadPodcast(data.feed);
+  if (data.episode) change("/api/podcasts/play", { feed: podcast.feed, key: data.episode, immediate: data.mode === "play" },
+    data.mode === "add" ? "Épisode ajouté à la file." : "");
+  if ("externalClose" in data) change("/api/external", { provider: "close" });
+  if ("openHere" in data) {
+    const form = target.closest("form");
+    const service = providers[form.dataset.provider];
+    try {
+      const url = new URL(form.elements.url.value || service.url);
+      if (url.protocol !== "https:" || url.username || url.password || !service.hosts.includes(url.host)) throw new Error();
+      window.open(url.href, "_blank", "noopener");
+    } catch {
+      toast("Collez un lien HTTPS du service sélectionné.", true);
+    }
+  }
+});
+
+$("#library-search").addEventListener("submit", (event) => {
+  event.preventDefault();
+  loadLibrary({ query: event.currentTarget.elements.query.value.trim() });
+});
+$("#library-more").addEventListener("click", () => loadLibrary({ append: true }));
+$("#auth-retry").addEventListener("click", checkSession);
+$("#login-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  submitAuth(form, "/api/auth/login", { username: form.elements.username.value, password: form.elements.password.value }, "#auth-error");
+});
+for (const [selector, errorSelector] of [["#first-password-form", "#auth-error"], ["#change-password-form", "#password-error"]]) {
+  $(selector).addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = form.elements;
+    if (fields.newPassword.value !== fields.confirmation.value) {
+      displayError(errorSelector, "Les deux mots de passe doivent être identiques.");
+      return;
+    }
+    if (await submitAuth(form, "/api/auth/password",
+      { currentPassword: fields.currentPassword.value, newPassword: fields.newPassword.value }, errorSelector)) {
+      toast("Mot de passe modifié.");
+    }
+  });
+}
+$("#refresh-outputs").addEventListener("click", () => detectOutputs());
+$("#audio-output").addEventListener("change", renderOutputs);
+$("#outputs-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  detectOutputs($("#audio-output").value);
+});
+$("#check-update").addEventListener("click", () => inspectUpdate());
+$("#install-update").addEventListener("click", () => inspectUpdate(true));
+$("#podcast-search").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const fields = event.currentTarget.elements;
+  findPodcasts(fields.query.value, fields.country.value);
+});
+$("#podcast-url").addEventListener("submit", (event) => {
+  event.preventDefault();
+  loadPodcast(event.currentTarget.elements.url.value.trim());
+});
+$("#podcast-more").addEventListener("click", () => {
+  podcast.visible += 25;
+  renderPodcast();
+});
+$("#settings-form").addEventListener("input", () => { settingsDirty = true; });
+$("#settings-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const fields = event.currentTarget.elements;
+  const settings = {
+    name: fields.name.value,
+    airplayName: fields.airplayName.value,
+    bluetoothName: fields.bluetoothName.value,
+    airplayEnabled: fields.airplayEnabled.checked,
+  };
+  if (await change("/api/settings", settings, "Réglages enregistrés.")) {
+    settingsDirty = false;
+    if (state) render();
+  }
+});
+$("#service-grid").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.target;
+  change("/api/external", { provider: form.dataset.provider, url: form.elements.url.value }, "Ouvert sur le Pi.");
+});
+for (const id of ["seek", "volume"]) {
+  const range = $(`#${id}`);
+  range.addEventListener("input", () => {
+    editing.add(id);
+    fill(range);
+    text(id === "seek" ? "#elapsed" : "#volume-value", id === "seek" ? timeText(range.value) : `${range.value} %`);
+  });
+  range.addEventListener("change", async () => {
+    await player(id, Number(range.value));
+    editing.delete(id);
+    if (state) renderPlayer();
+  });
+  range.addEventListener("blur", () => editing.delete(id));
+}
+$("#artwork").addEventListener("error", (event) => { event.currentTarget.hidden = true; });
+window.addEventListener("hashchange", () => { if (canUseStation()) navigate(); });
+$$("[data-icon]").forEach((node) => { if (icons[node.dataset.icon]) node.innerHTML = icon(node.dataset.icon); });
+buildServices();
+checkSession();
+setInterval(refresh, 1800);
+setInterval(() => { if (canUseStation() && updateInProgress()) inspectUpdate(); }, 3000);
