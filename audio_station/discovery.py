@@ -49,7 +49,7 @@ class StationDiscovery:
                 self.id = uuid.uuid4().hex
                 save_json(path, {"id": self.id})
 
-    def announce(self, name, port, version):
+    def announce(self, name, port, version, *, sharing=False):
         if not self.publisher:
             return
         with self.lock:
@@ -58,8 +58,8 @@ class StationDiscovery:
             self._stop()
             try:
                 self.process = subprocess.Popen(
-                    [self.publisher, "--no-fail", socket.gethostname()[:40], SERVICE, str(port),
-                     f"id={self.id}", f"room={name}", f"version={version}"],
+                    [self.publisher, "--no-fail", f"{socket.gethostname()[:32]} {self.id[:8]}", SERVICE, str(port),
+                     f"id={self.id}", f"room={name}", f"version={version}", f"sharing={int(sharing)}"],
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 )
             except OSError:
@@ -105,5 +105,6 @@ class StationDiscovery:
             stations[identifier] = {
                 "id": identifier, "name": "".join(ch for ch in room if ch.isprintable())[:80] or "Audio Station",
                 "address": address, "port": int(port), "version": version[:30] if version.isprintable() else "",
+                "sharing": txt.get("sharing") == "1",
             }
         return sorted(stations.values(), key=lambda station: station["name"].casefold())[:64]

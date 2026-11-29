@@ -84,7 +84,7 @@ if ((bluetooth)) && [[ ! -f $bluealsa_override ]]; then
     done
 fi
 
-packages=(python3 mpd shairport-sync avahi-daemon avahi-utils alsa-utils cifs-utils nfs-common acl)
+packages=(python3 python3-cryptography mpd shairport-sync avahi-daemon avahi-utils alsa-utils cifs-utils nfs-common acl)
 if [[ -n $desktop_user ]]; then
     packages+=(chromium pulseaudio-utils)
 fi

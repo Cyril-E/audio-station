@@ -317,6 +317,33 @@
         <button class="button secondary" id="scan-stations" type="button">Détecter les stations</button>
         <p class="settings-hint" id="station-discovery-status" role="status" hidden></p>
         <ul class="station-peers" id="station-peers"></ul>
+        <p class="settings-hint" id="station-share-sent" role="status" hidden></p>
+        <div class="station-share-receive" id="station-share-receiver" aria-labelledby="station-share-receive-title" hidden>
+          <h3 id="station-share-receive-title">Recevoir des réglages</h3>
+          <button class="button secondary" id="share-receive" type="button">Créer un code de réception</button>
+          <div class="fields" id="share-waiting" hidden>
+            <div id="share-code-field" hidden>
+              <label for="share-code">Code de réception</label>
+              <div class="settings-actions share-code-actions">
+                <input id="share-code" type="text" readonly autocomplete="off" spellcheck="false" aria-describedby="share-expiry">
+                <button class="button secondary" id="share-copy" type="button">Copier le code</button>
+              </div>
+            </div>
+            <p class="settings-hint" id="share-waiting-help"></p>
+            <p class="settings-hint" id="share-expiry"></p>
+            <div><button class="button secondary" id="share-cancel" type="button">Annuler le code</button></div>
+          </div>
+          <div class="fields" id="share-incoming" hidden>
+            <p id="share-incoming-source" role="status"></p>
+            <ul class="station-share-preview" id="share-incoming-contents" aria-label="Réglages proposés"></ul>
+            <div class="settings-actions">
+              <button class="button primary" id="share-accept" type="button">Accepter les réglages</button>
+              <button class="button secondary" id="share-refuse" type="button">Refuser</button>
+            </div>
+          </div>
+          <p class="settings-hint" id="share-receive-feedback" role="status" hidden></p>
+          <p class="inline-error" id="share-receive-error" role="alert" hidden></p>
+        </div>
       </section>
       <section class="panel work-panel" id="mcp-settings" hidden>
         <h2>Pilotage par un agent IA</h2>
@@ -374,6 +401,28 @@
       <h2>Vider la file d’attente</h2>
       <p>La lecture en cours sera arrêtée.</p>
       <div class="dialog-actions"><button class="button secondary" type="button" data-dismiss>Annuler</button><button class="button primary" type="button" data-command="clear" data-dismiss>Vider la file</button></div>
+    </div>
+  </dialog>
+  <dialog id="station-share-dialog" aria-labelledby="share-dialog-title" aria-describedby="share-target share-dialog-instructions">
+    <div class="dialog-body">
+      <h2 id="share-dialog-title">Partager les réglages</h2>
+      <p id="share-target"></p>
+      <p class="settings-hint" id="share-dialog-instructions">Créez un code de réception sur la station destinataire, puis saisissez-le ici.</p>
+      <form class="fields" id="share-send-form">
+        <label><span class="stack-label">Code de réception</span><input name="code" type="text" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+        <fieldset class="share-options">
+          <legend>Réglages à inclure</legend>
+          <p class="settings-hint">Les bibliothèques réseau et DLNA sont incluses.</p>
+          <label class="check-row"><input type="checkbox" name="includeIdentity"><span><strong>Identité de la station</strong><small>Nom de la pièce et réglages AirPlay et Bluetooth</small></span></label>
+          <label class="check-row"><input type="checkbox" name="includeOutput"><span><strong>Sortie audio</strong></span></label>
+          <label class="check-row"><input type="checkbox" name="includeAppearance" checked><span><strong>Apparence de ce navigateur</strong></span></label>
+        </fieldset>
+        <p class="inline-error" id="share-send-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="button secondary" type="button" data-dismiss>Annuler</button>
+          <button class="button primary" type="submit">Envoyer les réglages</button>
+        </div>
+      </form>
     </div>
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>

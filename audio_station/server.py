@@ -2,6 +2,7 @@ import argparse
 import contextlib
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.util import find_spec
 import json
 import logging
 import mimetypes
@@ -24,6 +25,7 @@ from .mcp import Mcp, dlna_entry
 from .local_music import LocalMusicError
 from .mpd import MpdError
 from .nas import NetworkLibraryError, redact_storage_message
+from .sharing import MAX_OFFER_SIZE, OFFER_PATH, SettingsSharing
 from .station import QUEUE_LIMIT, QUEUE_PAGE, Station, StationError, flag, integer, read_json, save_json, station_name
 from .updates import UpdateError, current_version, request_update, update_status
 
@@ -63,6 +65,8 @@ class Server(ThreadingHTTPServer):
         self.dlna = None if self.demo else DlnaLibraries(self.state_dir)
         self.version = current_version()
         self.discovery = StationDiscovery(self.state_dir)
+        self.sharing = (SettingsSharing(station, self.dlna, self.discovery)
+                        if not self.demo and find_spec("cryptography") else None)
         self.mcp = Mcp(station, self.dlna, self.state_dir, self.version)
         self.podcast_library = podcasts.PodcastLibrary(self.state_dir, read_json, save_json)
         self._podcast_track = None
@@ -70,7 +74,8 @@ class Server(ThreadingHTTPServer):
 
     def announce(self):
         if self.server_address[0] not in ("127.0.0.1", "::1"):
-            self.discovery.announce(self.station.preferences["name"], self.server_port, self.version)
+            self.discovery.announce(self.station.preferences["name"], self.server_port, self.version,
+                                    sharing=self.sharing is not None)
 
     def observe_podcasts(self):
         if not self.podcast_library.has_favorites():
@@ -263,6 +268,9 @@ class Request(BaseHTTPRequestHandler):
             self._json(self.server.mcp.status())
         elif parsed.path == "/api/stations":
             self._json(self.server.discovery.scan())
+        elif parsed.path == "/api/settings/share":
+            sharing = self.server.sharing
+            self._json({"available": sharing is not None, **(sharing.status() if sharing else {"status": "idle"})})
         elif parsed.path == "/api/settings/backup":
             if self.server.demo:
                 raise StationError("La sauvegarde est disponible sur le Pi.", 409)
@@ -327,9 +335,31 @@ class Request(BaseHTTPRequestHandler):
         else:
             self._json(answer, status)
 
+    def _settings_offer(self):
+        sharing = self.server.sharing
+        if not sharing:
+            raise StationError("Réception de réglages indisponible.", 404)
+        if self.headers.get("Origin") is not None or not local_address(self.client_address[0]):
+            raise StationError("La réception est réservée aux stations du réseau local.", 403)
+        if self.headers.get_content_type() != "application/json":
+            raise StationError("Le transfert doit contenir du JSON.", 415)
+        length = int(self.headers.get("Content-Length", 0))
+        if not 0 < length <= MAX_OFFER_SIZE:
+            raise StationError("Transfert vide ou trop volumineux.", 413)
+        try:
+            data = json.loads(self.rfile.read(length))
+        except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
+            raise StationError("Transfert illisible.") from error
+        if not isinstance(data, dict):
+            raise StationError("Transfert invalide.")
+        self._json(sharing.offer(data))
+
     def _post(self):
         if self.path == "/mcp":
             self._mcp()
+            return
+        if self.path == OFFER_PATH:
+            self._settings_offer()
             return
         origin = self.headers.get("Origin")
         host = self.headers.get("Host", "").lower()
@@ -370,6 +400,15 @@ class Request(BaseHTTPRequestHandler):
                 raise StationError("La restauration est disponible sur le Pi.", 409)
             result = backups.restore(station, self.server.dlna, data)
             self.server.announce()
+            self._json(result)
+            return
+        elif self.path == "/api/settings/share":
+            sharing = self.server.sharing
+            if not sharing:
+                raise StationError("Le partage de réglages est disponible sur le Pi.", 409)
+            result = sharing.action(data)
+            if data.get("action") == "accept":
+                self.server.announce()
             self._json(result)
             return
         elif self.path == "/api/mcp":

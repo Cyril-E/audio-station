@@ -272,9 +272,21 @@ input[type="text"], input[type="url"], select { border: 1px solid var(--input-li
 .dlna-folder-status { color: var(--muted); font-size: .83rem; margin-top: 7px; }
 .station-peers { display: grid; gap: 6px; margin: 14px 0 0; list-style: none; padding: 0; }
 .station-peers:empty { display: none; }
-.station-peers li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.station-peers li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.station-peers li > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 10px; min-width: 0; overflow-wrap: anywhere; }
 .station-peers a { font-weight: 720; text-decoration: underline; }
 .station-peers span { color: var(--muted); font-size: .82rem; }
+.station-share-receive { display: grid; justify-items: start; gap: 10px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.station-share-receive h3 { font-size: 1rem; }
+.share-code-actions { margin-top: 5px; }
+.share-code-actions input { inline-size: min(100%, 31ch); font-family: ui-monospace, monospace; }
+.station-share-preview { margin: 0; padding-inline-start: 20px; color: var(--muted); font-size: .85rem; }
+#station-share-sent { margin-top: 10px; }
+#station-share-dialog label input[name="code"] { width: 100%; font-family: ui-monospace, monospace; }
+#station-share-dialog .share-options { margin: 0; padding: 10px 12px; min-width: 0; border: 1px solid var(--line); border-radius: 9px; }
+#station-share-dialog .share-options p { margin: 0 0 10px; }
+#station-share-dialog .share-options label { margin: 0; }
+#station-share-dialog .share-options label + label { margin-top: 9px; }
 #mcp-address, #mcp-token { width: 100%; }
 .local-upload { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 13px; margin-top: 14px; border: 1px dashed var(--line); border-radius: 10px; }
 .local-upload.is-over { border-color: var(--green); background: var(--mint); }

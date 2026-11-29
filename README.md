@@ -27,6 +27,8 @@ Le compte initial est `station`. Le mot de passe de démarrage est généré pou
 
 Le serveur MCP permet à un agent IA du réseau local de rechercher des morceaux, de lancer un album et de piloter la lecture. [Connexion d’un agent MCP](docs/installation.md#pilotage-par-un-agent-ia).
 
+Les stations détectées sur le réseau peuvent recevoir les réglages d’une autre Audio Station à l’aide d’un code temporaire. [Partage des réglages](docs/installation.md#partager-les-réglages-entre-stations).
+
 ## Aperçu sur le Mac
 
 Avec Python 3.10 ou plus récent, depuis le dossier du projet.

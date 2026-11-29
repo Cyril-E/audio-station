@@ -90,6 +90,18 @@ Dans **Réglages → Sauvegarde des réglages**, téléchargez le fichier JSON o
 
 Dans **Réglages → Stations sur le réseau**, lancez la détection des autres Audio Station. Les stations doivent partager un réseau où les annonces mDNS sont transmises.
 
+## Partager les réglages entre stations
+
+Les deux stations doivent utiliser Audio Station 1.4.0 ou une version ultérieure.
+
+1. Sur la station qui reçoit les réglages, ouvrez **Réglages → Stations sur le réseau** et cliquez sur **Créer un code de réception**.
+2. Sur la station qui envoie, cliquez sur **Détecter les stations**, puis sur **Partager les réglages** à côté de la destination. Saisissez le code, choisissez les réglages à inclure et cliquez sur **Envoyer les réglages**.
+3. Sur la station destinataire, vérifiez le nom de l’expéditeur et le contenu proposé, puis cliquez sur **Accepter les réglages**.
+
+Les bibliothèques sont ajoutées à celles déjà présentes. Le nom de la pièce, ses noms AirPlay et Bluetooth et sa sortie audio sont conservés par défaut. Cochez les options correspondantes pour les partager. L’apparence s’applique au navigateur qui accepte le transfert.
+
+Le code à usage unique expire au bout de cinq minutes. Les réglages sont chiffrés pendant le transfert. Les mots de passe, les sessions, les jetons MCP et les fichiers audio restent sur leur station. Comme lors d’une restauration JSON, les identifiants d’un partage SMB protégé sont à saisir sur la destination si ce partage y était absent.
+
 ## Pilotage par un agent IA
 
 Dans **Réglages → Pilotage par un agent IA**, créez un jeton et copiez-le dans le client MCP. Utilisez l’adresse de la station avec le chemin `/mcp` et le transport **Streamable HTTP**. Configurez l’en-tête `Authorization: Bearer VOTRE_JETON`. Le jeton s’affiche à sa création. Régénérer le jeton révoque le précédent.

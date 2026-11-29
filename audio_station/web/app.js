@@ -148,6 +148,14 @@ let releaseInfo = null;
 let updateBusy = false;
 let backupBusy = false;
 let mcpBusy = false;
+let receiveCode = "";
+let receiveStatus = "idle";
+let receiveOfferId = null;
+let shareAvailable = false;
+let shareReading = false;
+let shareBusy = false;
+let shareRevision = 0;
+let shareDestination = null;
 const editing = new Set();
 
 function toast(message, error = false) {
@@ -207,6 +215,11 @@ function applySession(result) {
     $("#mcp-token").value = "";
     $("#mcp-token-field").hidden = true;
     $("#station-peers").replaceChildren();
+    shareRevision++;
+    renderShareStatus({ status: "idle", available: false });
+    displayError("#station-share-sent", "");
+    displayError("#share-receive-feedback", "");
+    displayError("#share-receive-error", "");
     $("#mini-player").hidden = true;
     settingsDirty = false;
     outputInfo = releaseInfo = null;
@@ -1149,6 +1162,12 @@ function buildServices() {
   </form>`).join("");
 }
 
+async function refreshRestoredSettings(importedAppearance) {
+  if (importedAppearance) setAppearance(importedAppearance);
+  settingsDirty = false;
+  await Promise.all([refresh(), detectOutputs(), requestNetwork(), requestDlna()]);
+}
+
 async function transferSettings(form) {
   if (backupBusy) return;
   const file = form?.elements.backup.files[0];
@@ -1177,10 +1196,8 @@ async function transferSettings(form) {
       throw new Error("Le fichier de sauvegarde est invalide.");
     }
     const result = await api("/api/settings/restore", backup);
-    if (backup.appearance) setAppearance(backup.appearance);
     form.reset();
-    settingsDirty = false;
-    await Promise.all([refresh(), detectOutputs(), requestNetwork(), requestDlna()]);
+    await refreshRestoredSettings(backup.appearance);
     if (result.warnings.length) displayError("#backup-error", result.warnings.join(" "));
     toast("Réglages restaurés.");
   } catch (error) {
@@ -1202,14 +1219,24 @@ async function scanStations() {
   try {
     const peers = await api("/api/stations");
     if (!canUseStation()) return;
-    for (const { name, address, port, version } of peers) {
+    for (const peer of peers) {
+      const { name, address, port, version } = peer;
       const row = document.createElement("li");
-      const link = document.createElement("a");
-      const detail = document.createElement("span");
+      const info = row.appendChild(document.createElement("div"));
+      const link = info.appendChild(document.createElement("a"));
+      const detail = info.appendChild(document.createElement("span"));
       link.href = `http://${address}:${port}/`;
       link.textContent = name;
       detail.textContent = [`${address}:${port}`, version ? `v${version}` : ""].filter(Boolean).join(" · ");
-      row.append(link, detail);
+      if (peer.sharing === true) {
+        const share = row.appendChild(document.createElement("button"));
+        share.type = "button";
+        share.className = "button secondary station-share-button";
+        share.textContent = "Partager les réglages";
+        share.setAttribute("aria-label", `Partager les réglages avec ${name}`);
+        share.hidden = !shareAvailable;
+        share.addEventListener("click", () => openShareDialog(peer));
+      }
       $("#station-peers").append(row);
     }
     status.textContent = peers.length ? "" : "Aucune autre station détectée.";
@@ -1218,6 +1245,140 @@ async function scanStations() {
     status.textContent = error.message;
   } finally {
     button.disabled = false;
+  }
+}
+
+function renderShareStatus(result) {
+  if ("available" in result) {
+    shareAvailable = result.available;
+    $("#station-share-receiver").hidden = !shareAvailable;
+    $$(".station-share-button").forEach((button) => { button.hidden = !shareAvailable; });
+  }
+  const waiting = result.status === "waiting";
+  const incoming = result.status === "pending" ? result.incoming : null;
+  const focusIncoming = incoming && receiveStatus === "waiting" && $("#share-waiting").contains(document.activeElement);
+  receiveStatus = result.status;
+  receiveOfferId = incoming?.offerId || null;
+  if (!waiting || !shareAvailable) receiveCode = "";
+  $("#share-receive").hidden = waiting || Boolean(incoming);
+  $("#share-waiting").hidden = !waiting;
+  $("#share-code-field").hidden = !receiveCode;
+  if ($("#share-code").value !== receiveCode) $("#share-code").value = receiveCode;
+  text("#share-waiting-help", receiveCode ? "Saisissez ce code sur la station qui envoie ses réglages."
+    : "Le code s’affiche dans le navigateur qui l’a créé. Annulez-le pour en créer un autre ici.");
+  text("#share-expiry", waiting && Number.isFinite(result.expiresIn) ? `Valable encore ${timeText(result.expiresIn)}.` : "");
+  $("#share-incoming").hidden = !incoming;
+  const source = incoming ? `Réglages reçus de « ${incoming.sourceName} ».` : "";
+  if ($("#share-incoming-source").textContent !== source) text("#share-incoming-source", source);
+  const entries = incoming ? [
+    incoming.shareCount > 0 && (incoming.shareCount === 1 ? "1 partage réseau" : `${incoming.shareCount} partages réseau`),
+    incoming.dlnaCount > 0 && (incoming.dlnaCount === 1 ? "1 serveur DLNA" : `${incoming.dlnaCount} serveurs DLNA`),
+    incoming.includeIdentity && "Identité de la station",
+    incoming.includeOutput && "Sortie audio",
+    incoming.includeAppearance && "Apparence de ce navigateur",
+  ].filter(Boolean) : [];
+  const contents = $("#share-incoming-contents");
+  if ([...contents.children].map((item) => item.textContent).join("\n") !== entries.join("\n")) {
+    contents.replaceChildren(...entries.map((entry) => Object.assign(document.createElement("li"), { textContent: entry })));
+  }
+  contents.hidden = !entries.length;
+  if (focusIncoming && !shareBusy) $("#share-accept").focus({ preventScroll: true });
+}
+
+async function refreshShareStatus() {
+  if (!canUseStation() || session.demo || activePage !== "settings" || shareBusy || shareReading) return;
+  shareReading = true;
+  const revision = shareRevision;
+  try {
+    const result = await api("/api/settings/share");
+    if (revision === shareRevision && canUseStation() && activePage === "settings") renderShareStatus(result);
+  } catch {
+    // The next check can recover from a connection interruption.
+  } finally {
+    shareReading = false;
+  }
+}
+
+function setShareBusy(value) {
+  shareBusy = value;
+  for (const button of $$("#station-share-receiver button, #share-send-form button")) button.disabled = value;
+  $("#share-send-form fieldset").disabled = value;
+  $("#share-send-form [name=code]").disabled = value;
+}
+
+async function changeShareReception(action) {
+  if (!canUseStation() || !shareAvailable || shareBusy) return;
+  const offerId = receiveOfferId;
+  setShareBusy(true);
+  shareRevision++;
+  displayError("#share-receive-error", "");
+  displayError("#share-receive-feedback", "");
+  try {
+    const result = await api("/api/settings/share", offerId ? { action, offerId } : { action });
+    if (!canUseStation()) return;
+    if (action === "accept") {
+      renderShareStatus({ status: "idle" });
+      await refreshRestoredSettings(result.appearance);
+      displayError("#share-receive-feedback", ["Réglages appliqués.", ...result.warnings].join(" "));
+    } else {
+      const refused = action === "cancel" && receiveStatus === "pending";
+      receiveCode = result.code || "";
+      renderShareStatus(result);
+      if (receiveCode) {
+        $("#share-code").focus();
+        $("#share-code").select();
+      }
+      if (refused) displayError("#share-receive-feedback", "Réglages refusés.");
+    }
+  } catch (error) {
+    if (canUseStation()) displayError("#share-receive-error", error.message);
+  } finally {
+    setShareBusy(false);
+    refreshShareStatus();
+  }
+}
+
+async function copyShareCode() {
+  if (!receiveCode) return;
+  try {
+    await navigator.clipboard.writeText(receiveCode);
+    toast("Code de réception copié.");
+  } catch {
+    $("#share-code").focus();
+    $("#share-code").select();
+    toast("Code sélectionné. Copiez-le depuis le champ.");
+  }
+}
+
+function openShareDialog(peer) {
+  if (shareBusy || !shareAvailable) return;
+  shareDestination = peer;
+  text("#share-target", `Vers « ${peer.name} »`);
+  displayError("#station-share-sent", "");
+  displayError("#share-send-error", "");
+  $("#station-share-dialog").showModal();
+  $("#share-send-form [name=code]").focus();
+}
+
+async function sendSettings(form) {
+  if (!canUseStation() || shareBusy || !shareDestination) return;
+  const { code, includeIdentity, includeOutput, includeAppearance } = form.elements;
+  const destination = shareDestination;
+  setShareBusy(true);
+  displayError("#share-send-error", "");
+  try {
+    const result = await api("/api/settings/share", {
+      action: "send", target: destination.id, code: code.value.trim(), includeIdentity: includeIdentity.checked,
+      includeOutput: includeOutput.checked, appearance: includeAppearance.checked ? readAppearance() : null,
+    });
+    if (canUseStation() && result.sent) {
+      $("#station-share-dialog").close();
+      displayError("#station-share-sent", `Réglages envoyés à « ${destination.name} ». En attente d’acceptation.`);
+    }
+  } catch (error) {
+    if (canUseStation()) displayError("#share-send-error", error.message);
+  } finally {
+    setShareBusy(false);
   }
 }
 
@@ -1271,6 +1432,7 @@ function navigate() {
     requestNetwork();
     requestDlna();
     configureMcp();
+    refreshShareStatus();
     $("#backup-settings").hidden = $("#station-discovery-settings").hidden = Boolean(session?.demo);
   } else {
     $("#mcp-token").value = "";
@@ -1485,6 +1647,20 @@ $("#restore-settings-form").addEventListener("submit", (event) => {
   transferSettings(event.currentTarget);
 });
 $("#scan-stations").addEventListener("click", scanStations);
+$("#share-receive").addEventListener("click", () => changeShareReception("receive"));
+$("#share-copy").addEventListener("click", copyShareCode);
+$("#share-cancel").addEventListener("click", () => changeShareReception("cancel"));
+$("#share-refuse").addEventListener("click", () => changeShareReception("cancel"));
+$("#share-accept").addEventListener("click", () => changeShareReception("accept"));
+$("#share-send-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  sendSettings(event.currentTarget);
+});
+$("#station-share-dialog").addEventListener("cancel", (event) => { if (shareBusy) event.preventDefault(); });
+$("#station-share-dialog").addEventListener("close", () => {
+  $("#share-send-form").reset();
+  shareDestination = null;
+});
 $("#mcp-rotate").addEventListener("click", () => configureMcp("rotate"));
 $("#mcp-disable").addEventListener("click", () => configureMcp("disable"));
 $("#settings-form").addEventListener("submit", async (event) => {
@@ -1539,6 +1715,7 @@ buildServices();
 checkSession();
 setInterval(refresh, 1800);
 setInterval(() => { if (canUseStation() && updateInProgress()) inspectUpdate(); }, 3000);
+setInterval(refreshShareStatus, 3000);
 setInterval(() => {
   if (canUseStation() && activePage === "settings" && networkLibraries.some((item) =>
     ["pending", "removing"].includes(item.status))) requestNetwork();
