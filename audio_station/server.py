@@ -1,5 +1,6 @@
 import argparse
 import contextlib
+import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -17,7 +18,9 @@ from urllib.parse import parse_qs, urlsplit
 from . import podcasts
 from .auth import Authentication, AuthError, USERNAME, session_cookie, session_token
 from .demo import DemoStation
+from .dlna import DlnaError, DlnaLibraries, open_media
 from .mpd import MpdError
+from .nas import redact_storage_message
 from .station import Station, StationError, flag, integer, station_name
 from .updates import UpdateError, current_version, request_update, update_status
 
@@ -54,6 +57,7 @@ class Server(ThreadingHTTPServer):
         self.auth = auth
         self.demo = isinstance(station, DemoStation)
         self.state_dir = None if self.demo else station.state_dir
+        self.dlna = None if self.demo else DlnaLibraries(self.state_dir)
         self.version = current_version()
 
 
@@ -96,7 +100,7 @@ class Request(BaseHTTPRequestHandler):
         auth = self.server.auth
         if auth is None:
             return {"authenticated": True, "passwordChangeRequired": False,
-                    "demo": True, "username": USERNAME}
+                    "remember": False, "demo": True, "username": USERNAME}
         if token is None:
             token = session_token(self.headers.get("Cookie", ""))
         return auth.status(token)
@@ -122,27 +126,32 @@ class Request(BaseHTTPRequestHandler):
             token = auth.login(data.get("username"), data.get("password"), peer)
         elif path == "/api/auth/password":
             token = auth.change_password(token, data.get("currentPassword"), data.get("newPassword"), peer)
+        elif path == "/api/auth/remember":
+            token = auth.remember_session(token, data.get("enabled"))
         else:
             auth.logout(token)
             token = ""
         secure = urlsplit(self.headers.get("Origin", "")).scheme == "https"
-        self._json(self._auth_status(token), extra={"Set-Cookie": session_cookie(token, secure=secure)})
+        status = self._auth_status(token)
+        self._json(status, extra={"Set-Cookie": session_cookie(token, secure=secure, remember=status["remember"])})
 
     def _stream(self, key):
         if self.client_address[0] != "127.0.0.1" or not isinstance(self.server.station, Station):
             self._json({"error": "Flux introuvable."}, 404)
             return
-        url = self.server.station.episode(key)
-        if not url:
-            self._json({"error": "Épisode introuvable."}, 404)
+        entry = self.server.station.stream_entry(key)
+        if not entry:
+            self._json({"error": "Fichier audio introuvable."}, 404)
             return
         byte_range = self.headers.get("Range")
         if byte_range and not RANGE.fullmatch(byte_range):
             self._json({"error": "Plage audio invalide."}, 416)
             return
-        with podcasts.open_public(url, byte_range) as (_, audio):
+        stream = (open_media(entry, byte_range) if entry.get("source") == "dlna"
+                  else podcasts.open_public(entry["media"], byte_range))
+        with stream as (_, audio):
             if audio.status not in (200, 206, 416):
-                self._json({"error": "L’hébergeur ne fournit pas l’épisode."}, 502)
+                self._json({"error": "Le serveur ne fournit pas ce fichier audio."}, 502)
                 return
             headers = {key: audio.getheader(key) for key in ("Content-Range", "Accept-Ranges")
                        if audio.getheader(key)}
@@ -197,6 +206,15 @@ class Request(BaseHTTPRequestHandler):
         elif parsed.path == "/api/library":
             offset = integer(int(param("offset", "0")), 0, 10**6)
             self._json(station.library(param("path"), param("q").strip()[:120], offset))
+        elif parsed.path == "/api/network-libraries":
+            self._json([] if self.server.demo else station.network_libraries())
+        elif parsed.path == "/api/dlna":
+            self._json(self.server.dlna.list() if self.server.dlna else [])
+        elif parsed.path == "/api/dlna/browse":
+            if self.server.dlna is None:
+                raise StationError("Le serveur DLNA est disponible sur le Pi.", 409)
+            offset = integer(int(param("offset", "0")), 0, 10**6)
+            self._json(self.server.dlna.browse(param("source"), param("id", "0"), offset))
         elif parsed.path == "/api/podcasts/search":
             self._json(podcasts.search(param("q"), param("country", "FR").upper()))
         elif parsed.path == "/api/podcasts/feed":
@@ -225,7 +243,7 @@ class Request(BaseHTTPRequestHandler):
                 or origin and origin.lower() not in (f"http://{host}", f"https://{host}")):
             self._json({"error": "Cette commande doit provenir de l’interface Audio Station."}, 403)
             return
-        auth_action = self.path in ("/api/auth/login", "/api/auth/password", "/api/auth/logout")
+        auth_action = self.path in ("/api/auth/login", "/api/auth/password", "/api/auth/remember", "/api/auth/logout")
         if not auth_action:
             self._authorize()
         if self.headers.get_content_type() != "application/json":
@@ -256,6 +274,34 @@ class Request(BaseHTTPRequestHandler):
         elif self.path == "/api/update":
             self._json(request_update(self.server.state_dir, data, demo=self.server.demo))
             return
+        elif self.path == "/api/network-libraries":
+            if self.server.demo:
+                raise StationError("Les partages réseau sont configurables sur le Pi.", 409)
+            self._json(station.network_library_action(data))
+            return
+        elif self.path == "/api/dlna":
+            dlna = self.server.dlna
+            if dlna is None:
+                raise StationError("La détection DLNA est disponible sur le Pi.", 409)
+            action = data.get("action")
+            if action == "discover":
+                self._json(dlna.discover())
+            elif action == "add":
+                self._json(dlna.add(data.get("id")))
+            elif action == "remove":
+                self._json(dlna.remove(data.get("id")))
+            else:
+                raise StationError("Commande DLNA inconnue.")
+            return
+        elif self.path == "/api/dlna/play":
+            dlna = self.server.dlna
+            if dlna is None:
+                raise StationError("La lecture DLNA est disponible sur le Pi.", 409)
+            immediate = flag(data.get("immediate"))
+            source, item = data.get("source"), data.get("id")
+            track = dlna.track(source, item)
+            key = hashlib.sha256(f"dlna\0{source}\0{item}".encode()).hexdigest()[:32]
+            station.play_episode(dict(track, key=key, source="dlna"), immediate)
         elif self.path == "/api/podcasts/play":
             immediate = flag(data.get("immediate"))
             feed = podcasts.feed(data.get("feed", ""))
@@ -280,13 +326,13 @@ class Request(BaseHTTPRequestHandler):
             self._json({"error": str(error)}, 409)
         except StationError as error:
             self._json({"error": str(error)}, error.status)
-        except podcasts.PodcastError as error:
+        except (podcasts.PodcastError, DlnaError) as error:
             self._json({"error": str(error)}, 422)
         except (ValueError, TypeError) as error:
             message = str(error) if isinstance(error, ValueError) and not isinstance(error, json.JSONDecodeError) else "Commande invalide."
             self._json({"error": message}, 400)
         except MpdError as error:
-            self._json({"error": f"Le lecteur a refusé la commande. {error}"}, 409)
+            self._json({"error": f"Le lecteur a refusé la commande. {redact_storage_message(str(error))}"}, 409)
         except OSError:
             LOG.exception("Le moteur audio est indisponible")
             self._json({"error": "Le moteur audio est indisponible."}, 503)

@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 from .bluetooth import BluetoothError, BluetoothReceiver
 from .mpd import Mpd, MpdError, argument, records, seconds, track
+from .nas import MOUNT_ID, NetworkLibraries, NetworkLibraryError, redact_storage_message
 from .outputs import OutputDiscoveryError, alsa_outputs, pulse_outputs
 from .providers import provider_url
 
@@ -159,6 +160,7 @@ class Station:
         except BlockingIOError as err:
             self.state_lock.close()
             raise StationError("Audio Station utilise déjà ce dossier de données.") from err
+        self.network = NetworkLibraries(state, self.mpd_endpoint, read_json, save_json)
 
     def _start_mpd(self):
         output = ""
@@ -169,7 +171,9 @@ class Station:
         config = self.runtime / "mpd.conf"
         config.write_text(
             f"music_directory {config_string(self.music)}\n"
-            f"db_file {config_string(self.state_dir / 'mpd.db')}\n"
+            'database {\n  plugin "simple"\n'
+            f"  path {config_string(self.state_dir / 'mpd.db')}\n"
+            f"  cache_directory {config_string(self.network.cache)}\n}}\n"
             f"state_file {config_string(self.state_dir / 'mpd.state')}\n"
             'state_file_interval "10"\nrestore_paused "yes"\nauto_update "no"\n'
             'follow_inside_symlinks "no"\nfollow_outside_symlinks "no"\n'
@@ -179,8 +183,18 @@ class Station:
             f'  mixer_type "software"\n{output}}}\n', encoding="utf-8",
         )
         self.mpd_endpoint.unlink(missing_ok=True)
-        self.mpd_process = subprocess.Popen([self.mpd_binary, "--no-daemon", "--stderr", str(config)])
+        self.mpd_process = subprocess.Popen([self.mpd_binary, "--no-daemon", "--stderr", str(config)],
+                                            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        threading.Thread(target=self._log_mpd, args=(self.mpd_process.stderr,), daemon=True).start()
+        self.network.reconnect()
         self.queue_version = None
+
+    def _log_mpd(self, stderr):
+        cache_path = re.compile(re.escape(str(self.network.cache)) + r'/[^"\r\n]*')
+        with stderr:
+            for line in stderr:
+                message = redact_storage_message(line.rstrip())
+                LOG.info("%s", cache_path.sub("le cache d’une bibliothèque réseau", message))
 
     def _audio_environment(self):
         if self.backend == "pulse" and self.device != "default":
@@ -283,6 +297,7 @@ class Station:
     def close(self):
         with self.lock:
             self.closed = True
+            self.network.close()
             try:
                 self.bluetooth.stop()
             except BluetoothError as error:
@@ -330,11 +345,11 @@ class Station:
         result = track(row)
         parsed = urlsplit(result["path"])
         if parsed.hostname == "127.0.0.1" and parsed.path.startswith("/stream/"):
-            episode = self.episodes.get(parsed.path.removeprefix("/stream/"), {})
-            result.update(title=episode.get("title", "Épisode de podcast"),
-                          artist=episode.get("artist", ""),
-                          duration=result["duration"] or episode.get("duration", 0),
-                          source="podcast", path=None)
+            entry = self.stream_entry(parsed.path.removeprefix("/stream/")) or {}
+            result.update(title=entry.get("title", "Épisode de podcast"),
+                          artist=entry.get("artist", ""), album=entry.get("album", ""),
+                          duration=result["duration"] or entry.get("duration", 0),
+                          source=entry.get("source", "podcast"), path=None)
         return result
 
     def _snapshot(self):
@@ -380,7 +395,7 @@ class Station:
             "repeat": status.get("repeat") == "1", "shuffle": status.get("random") == "1",
             "queue": self.queue, "queueLength": int(status.get("playlistlength", 0)),
             "indexing": "updating_db" in status, "libraryCount": int(stats.get("songs", 0)),
-            "playerError": status.get("error", ""),
+            "playerError": redact_storage_message(status.get("error", "")),
         }
 
     def snapshot(self):
@@ -389,6 +404,10 @@ class Station:
 
     def library(self, path, query, offset):
         path = local_path(path, allow_root=True)
+        names = self.network.directories()
+        root = path.partition("/")[0]
+        if MOUNT_ID.fullmatch(root) and root not in names:
+            raise StationError("Ce partage n’est plus enregistré.", 404)
         with Mpd(self.mpd_endpoint) as mpd:
             if query:
                 literal = argument(query)
@@ -396,13 +415,26 @@ class Station:
                 expression = f"(!((!(any contains {literal})) AND (!(file contains {literal}))))"
                 result = records(mpd.command("search", expression, "window", f"{offset}:{offset + PAGE + 1}"))
                 page = [track(row) for row in result[:PAGE]]
-                return {"directories": [], "tracks": page, "more": len(result) > PAGE}
+                return {"directories": [], "directoryNames": names, "tracks": page, "more": len(result) > PAGE}
             result = records(mpd.command("lsinfo", *((path,) if path else ())),
                              ("file", "directory", "playlist"))
-        directories = sorted((row["directory"] for row in result if "directory" in row), key=str.casefold)
+        directories = [
+            row["directory"] for row in result if "directory" in row
+            and (not MOUNT_ID.fullmatch(row["directory"]) or row["directory"] in names)
+        ]
+        directories.sort(key=lambda item: names.get(item, item).casefold())
         tracks = [track(row) for row in result if "file" in row]
         return {"directories": directories, "tracks": tracks[offset:offset + PAGE],
-                "more": len(tracks) > offset + PAGE}
+                "directoryNames": names, "more": len(tracks) > offset + PAGE}
+
+    def network_libraries(self):
+        return self.network.public()
+
+    def network_library_action(self, data):
+        try:
+            return self.network.action(data, station_name)
+        except NetworkLibraryError as error:
+            raise StationError(str(error), error.status) from error
 
     def artwork(self, song_id):
         with Mpd(self.mpd_endpoint) as mpd:
@@ -413,9 +445,8 @@ class Station:
                     return mpd.cover(path)
         return None
 
-    def episode(self, key):
-        entry = self.episodes.get(key)
-        return entry and entry["media"]
+    def stream_entry(self, key):
+        return self.episodes.get(key)
 
     def play_episode(self, episode, immediate):
         with self.lock:
@@ -570,6 +601,8 @@ class Station:
                     mpd.command("pause", int(state == "play"))
             elif action in {"stop", "next", "previous", "clear", "update"}:
                 mpd.command(action)
+                if action == "update":
+                    self.network.index_all()
             elif action in {"add-track", "play-track"}:
                 path = local_path(value)
                 match = records(mpd.command("find", "file", path))

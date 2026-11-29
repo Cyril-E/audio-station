@@ -6,7 +6,8 @@ Lecteur réseau pour les enceintes reliées à un Raspberry Pi. L’iPhone peut 
 | --- | --- |
 | AirPlay | Récepteur Shairport Sync. Sélectionnez le nom AirPlay configuré depuis un iPhone, un iPad ou un Mac. |
 | Bluetooth | Récepteur audio A2DP pour les téléphones, tablettes et ordinateurs compatibles. Activez le mode Bluetooth depuis l’interface en mode Lite. |
-| Bibliothèque NAS | MPD indexe un partage SMB ou NFS monté sur le Pi. L’interface donne accès aux dossiers, à la recherche, aux pochettes, à la file, au volume et aux commandes de lecture. |
+| Bibliothèque NAS | Ajoutez vos partages SMB ou NFS par adresse depuis les réglages. MPD indexe les fichiers pour la recherche et la lecture. |
+| DLNA / UPnP | Détectez et ajoutez les serveurs multimédias du réseau local, puis parcourez leurs dossiers et écoutez leurs fichiers audio. |
 | Apple Podcasts | Recherche dans le catalogue Apple et lecture des épisodes publics depuis le flux RSS de l’éditeur. Vous pouvez aussi ouvrir un flux RSS directement. |
 | YouTube et YouTube Music | Lecteurs officiels dans Chromium sur le Pi en mode Desktop. Ouvrez le service ou collez un lien de playlist. Les listes privées demandent une connexion dans Chromium. |
 | Apple Music | Lecteur web officiel en mode Desktop. La lecture du catalogue nécessite un abonnement et dépend de la prise en charge du contenu protégé par Chromium sur ce Pi. |

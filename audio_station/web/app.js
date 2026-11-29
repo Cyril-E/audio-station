@@ -50,7 +50,7 @@ const providers = {
 };
 const pages = {
   overview: ["À l’écoute", "Pilotez la musique de votre pièce."],
-  library: ["Bibliothèque NAS", "Parcourez la musique stockée sur votre réseau."],
+  library: ["Bibliothèques", "Parcourez vos dossiers et serveurs audio."],
   podcasts: ["Podcasts", "Trouvez une émission et écoutez-la sur la station."],
   services: ["Services", "Ouvrez vos playlists dans les lecteurs officiels."],
   settings: ["Réglages", "Configurez cette station audio."],
@@ -69,6 +69,13 @@ let libraryVersion = 0;
 let podcastVersion = 0;
 let library = { path: "", query: "", offset: 0, rows: [], directories: [] };
 let podcast = { feed: "", data: null, visible: 25 };
+let networkLibraries = [];
+let dlnaLibraries = [];
+let discoveredDlna = [];
+let networkBusy = false;
+let dlnaBusy = false;
+let dlnaRequest = 0;
+let dlnaBrowse = { source: "", trail: [{ id: "0", name: "Bibliothèque" }], rows: [], nextOffset: null };
 let session = null;
 let checkingSession = false;
 let outputInfo = null;
@@ -123,12 +130,21 @@ function applySession(result) {
   $("#auth-retry").hidden = true;
   $("#login-form").hidden = result.authenticated;
   $("#first-password-form").hidden = !result.passwordChangeRequired;
+  $("#remember-session").checked = Boolean(result.remember);
   displayError("#auth-error", "");
   if (!open) {
     $$("dialog[open]").forEach((dialog) => dialog.close());
     state = null;
     settingsDirty = false;
     outputInfo = releaseInfo = null;
+    networkLibraries = dlnaLibraries = discoveredDlna = [];
+    libraryVersion++;
+    library = { path: "", query: "", offset: 0, rows: [], directories: [] };
+    $("#library-search input").value = "";
+    dlnaRequest++;
+    dlnaBrowse = { source: "", trail: [{ id: "0", name: "Bibliothèque" }], rows: [], nextOffset: null };
+    $("#network-library-form [name=password]").value = "";
+    text("#dlna-discovery-status", "");
     requests++;
     text("#auth-title", result.passwordChangeRequired ? "Choisir un mot de passe" : "Connexion");
     text("#auth-detail", result.passwordChangeRequired
@@ -283,7 +299,7 @@ function renderPlayer() {
   }[source];
   const locked = Boolean(remote);
   const playing = playback === "playing";
-  const tag = remote?.tag || { nas: "Bibliothèque NAS", podcast: "Podcast" }[source] || "Lecteur audio";
+  const tag = remote?.tag || { nas: "Bibliothèque NAS", podcast: "Podcast", dlna: "Serveur DLNA" }[source] || "Lecteur audio";
   const sourceIcon = remote?.icon || (source === "podcast" ? "podcast" : "disc");
   text("#now-source > span:last-child", tag);
   $("#now-source > span:first-child").innerHTML = icon(sourceIcon);
@@ -356,7 +372,7 @@ function renderQueue() {
       return `<li class="queue-row${playing ? " current" : ""}">
         <button type="button" class="queue-play" data-play-id="${item.id}" aria-label="Lire ${escape(item.title)}"${locked || !state.mpdAvailable ? " disabled" : ""}>
           <span class="queue-art preview-${index % 4}">${cover}</span>
-          <span class="queue-info"><strong>${escape(item.title)}</strong><small>${escape(item.artist || (item.source === "podcast" ? "Podcast" : "Bibliothèque NAS"))}</small></span>
+          <span class="queue-info"><strong>${escape(item.title)}</strong><small>${escape(item.artist || { podcast: "Podcast", dlna: "Serveur DLNA" }[item.source] || "Bibliothèque NAS")}</small></span>
           <span class="queue-duration">${item.duration ? timeText(item.duration) : ""}</span>
         </button>
         <button type="button" class="icon-button queue-remove" data-remove-id="${item.id}" aria-label="Retirer ${escape(item.title)}" title="Retirer de la file">${icon("close")}</button>
@@ -510,16 +526,17 @@ function renderLibrary() {
   const parts = library.path ? library.path.split("/") : [];
   const crumbs = ['<button class="text-button" type="button" data-folder="">Bibliothèque</button>'];
   parts.forEach((part, index) => {
-    crumbs.push(icon("chevron"), `<button class="text-button" type="button" data-folder="${escape(parts.slice(0, index + 1).join("/"))}">${escape(part)}</button>`);
+    const path = parts.slice(0, index + 1).join("/");
+    crumbs.push(icon("chevron"), `<button class="text-button" type="button" data-folder="${escape(path)}">${escape(library.names?.[path] || part)}</button>`);
   });
   if (library.query) crumbs.push(icon("chevron"), `<span>Résultats pour « ${escape(library.query)} »</span>`);
   $("#library-path").innerHTML = crumbs.join("");
   const rows = library.directories.map((path) => `<button class="result-row" type="button" data-folder="${escape(path)}">
-    <span class="result-icon" data-icon="">${icon("library")}</span><span class="result-copy"><strong>${escape(path.split("/").at(-1))}</strong></span>${icon("chevron")}</button>`);
+    <span class="result-icon" data-icon="">${icon("library")}</span><span class="result-copy"><strong>${escape(library.names?.[path] || path.split("/").at(-1))}</strong></span>${icon("chevron")}</button>`);
   rows.push(...library.rows.map((item) => resultRow(item, `data-track="${escape(item.path)}"`,
     [item.artist, item.album].filter(Boolean).join(" · "))));
   $("#library-results").innerHTML = rows.join("") || `<p class="empty-message">${library.query || library.path
-    ? "Aucun titre trouvé." : "Aucun titre indexé. Vérifiez le montage du NAS, puis lancez l’indexation."}</p>`;
+    ? "Aucun titre trouvé." : "Aucun titre indexé. Ajoutez un partage ou un serveur dans les réglages."}</p>`;
   $("#library-more").hidden = !library.more;
 }
 
@@ -534,10 +551,143 @@ async function loadLibrary({ path = library.path, query = library.query, append 
     const data = await api(`/api/library?${new URLSearchParams({ path, q: query, offset })}`);
     if (version !== libraryVersion) return;
     library = { path, query, offset, rows: append ? [...library.rows, ...data.tracks] : data.tracks,
-      directories: data.directories, more: data.more };
+      directories: data.directories, names: data.directoryNames, more: data.more };
     renderLibrary();
   } catch (error) {
     if (version === libraryVersion) $("#library-results").innerHTML = `<p class="empty-message">${escape(error.message)}</p>`;
+  }
+}
+
+function serviceRow(item, actions, iconName) {
+  return `<div class="result-row">
+    <span class="result-icon" data-icon="">${icon(iconName)}</span>
+    <span class="result-copy"><strong>${escape(item.name)}</strong><small>${escape(item.address)}</small></span>
+    ${actions}
+  </div>`;
+}
+
+function renderNetworkLibraries() {
+  const statuses = { pending: "Connexion en cours", ready: "Disponible", error: "Indisponible", removing: "Retrait en cours" };
+  $("#network-libraries").innerHTML = networkLibraries.map((item) => {
+    const id = escape(item.id);
+    const open = item.status === "ready"
+      ? `<a href="#library" class="icon-button" data-open-network="${id}" title="Ouvrir le partage" aria-label="Ouvrir ${escape(item.name)}">${icon("arrow")}</a>` : "";
+    const retry = item.status === "error"
+      ? `<button type="button" class="icon-button" data-retry-network="${id}" title="Retenter la connexion" aria-label="Retenter ${escape(item.name)}">${icon("refresh")}</button>` : "";
+    const remove = `<button type="button" class="icon-button" data-remove-network="${id}" title="Retirer le partage" aria-label="Retirer ${escape(item.name)}"${item.status === "removing" ? " disabled" : ""}>${icon("close")}</button>`;
+    const status = item.error || statuses[item.status];
+    return serviceRow({ ...item, address: [item.address, status].filter(Boolean).join(" · ") }, open + retry + remove, "library");
+  }).join("");
+}
+
+async function requestNetwork(payload) {
+  if (networkBusy) return false;
+  networkBusy = true;
+  const submit = $("#network-library-form button[type=submit]");
+  submit.disabled = true;
+  try {
+    const result = await api("/api/network-libraries", payload);
+    if (!canUseStation()) return false;
+    networkLibraries = result;
+    renderNetworkLibraries();
+    displayError("#network-library-error", "");
+    return true;
+  } catch (error) {
+    displayError("#network-library-error", error.message);
+    return false;
+  } finally {
+    networkBusy = false;
+    submit.disabled = false;
+  }
+}
+
+function renderDlnaLibraries() {
+  $("#saved-dlna").innerHTML = dlnaLibraries.map((item) => {
+    const id = escape(item.id);
+    return serviceRow(item, `<a href="#library" class="icon-button" data-open-dlna="${id}" title="Ouvrir le serveur" aria-label="Ouvrir ${escape(item.name)}">${icon("arrow")}</a>
+      <button type="button" class="icon-button" data-remove-dlna="${id}" title="Retirer le serveur" aria-label="Retirer ${escape(item.name)}">${icon("close")}</button>`, "monitor");
+  }).join("");
+  const unseen = discoveredDlna.filter((candidate) =>
+    !dlnaLibraries.some((saved) => saved.id === candidate.id && saved.address === candidate.address));
+  $("#discovered-dlna").innerHTML = unseen.map((item) => {
+    const saved = dlnaLibraries.some((server) => server.id === item.id);
+    const label = saved ? "Actualiser" : "Ajouter";
+    return serviceRow(item,
+      `<button type="button" class="icon-button" data-add-dlna="${escape(item.id)}" title="${label} ce serveur" aria-label="${label} ${escape(item.name)}">${icon(saved ? "refresh" : "plus")}</button>`, "monitor");
+  }).join("");
+  const select = $("#library-source");
+  select.replaceChildren(new Option("Dossiers et partages NAS", ""), ...dlnaLibraries.map((item) => new Option(item.name, item.id)));
+  if (dlnaBrowse.source && !dlnaLibraries.some((item) => item.id === dlnaBrowse.source)) {
+    dlnaBrowse.source = "";
+    dlnaRequest++;
+  }
+  select.value = dlnaBrowse.source;
+}
+
+async function requestDlna(payload) {
+  if (dlnaBusy) return;
+  dlnaBusy = true;
+  $("#discover-dlna").disabled = true;
+  if (payload?.action === "discover") text("#dlna-discovery-status", "Recherche sur le réseau local…");
+  try {
+    const result = await api("/api/dlna", payload);
+    if (!canUseStation()) return;
+    if (payload?.action === "discover") {
+      discoveredDlna = result;
+      text("#dlna-discovery-status", result.length ? `${result.length} serveur${result.length > 1 ? "s" : ""} détecté${result.length > 1 ? "s" : ""}.` : "Aucun serveur DLNA détecté.");
+    } else {
+      dlnaLibraries = result;
+      if (payload?.action === "add") {
+        discoveredDlna = discoveredDlna.filter((item) => item.id !== payload.id);
+        toast("Serveur ajouté à la bibliothèque.");
+      }
+    }
+    renderDlnaLibraries();
+  } catch (error) {
+    text("#dlna-discovery-status", error.message);
+  } finally {
+    dlnaBusy = false;
+    $("#discover-dlna").disabled = false;
+  }
+}
+
+async function loadDlna(trail = dlnaBrowse.trail, append = false) {
+  const source = dlnaBrowse.source;
+  if (!source || (append && dlnaBrowse.nextOffset === null)) return;
+  const request = ++dlnaRequest;
+  const id = trail.at(-1).id;
+  $("#dlna-more").hidden = true;
+  if (!append) $("#dlna-results").innerHTML = '<p class="empty-message">Chargement du serveur…</p>';
+  try {
+    const data = await api(`/api/dlna/browse?${new URLSearchParams({ source, id, offset: append ? dlnaBrowse.nextOffset : 0 })}`);
+    if (request !== dlnaRequest || !canUseStation()) return;
+    const folders = data.directories.map((item) => `<button class="result-row" type="button" data-dlna-folder="${escape(item.id)}" data-dlna-label="${escape(item.name)}">
+      <span class="result-icon" data-icon="">${icon("library")}</span><span class="result-copy"><strong>${escape(item.name)}</strong></span>${icon("chevron")}</button>`);
+    const tracks = data.tracks.map((item) => resultRow(item, `data-dlna-track="${escape(item.id)}"`, [item.artist, item.album].filter(Boolean).join(" · ")));
+    dlnaBrowse = { source, trail, rows: append ? [...dlnaBrowse.rows, ...folders, ...tracks] : [...folders, ...tracks],
+      nextOffset: data.more ? data.nextOffset : null };
+    $("#dlna-path").innerHTML = trail.map((item, index) =>
+      `<button class="text-button" type="button" data-dlna-crumb="${index}">${escape(item.name)}</button>`).join(icon("chevron"));
+    $("#dlna-results").innerHTML = dlnaBrowse.rows.join("") || '<p class="empty-message">Aucun fichier audio dans ce dossier.</p>';
+    $("#dlna-more").hidden = dlnaBrowse.nextOffset === null;
+  } catch (error) {
+    if (request === dlnaRequest) $("#dlna-results").innerHTML = `<p class="empty-message">${escape(error.message)}</p>`;
+  }
+}
+
+function openLibrary(source) {
+  dlnaRequest++;
+  $("#mpd-library").hidden = Boolean(source);
+  $("#dlna-library").hidden = !source;
+  $("#library-source").value = source;
+  if (source) {
+    const server = dlnaLibraries.find((item) => item.id === source);
+    dlnaBrowse = { source, trail: [{ id: "0", name: server?.name || "Bibliothèque" }], rows: [], nextOffset: null };
+    $("#dlna-path").replaceChildren();
+    loadDlna();
+  } else {
+    dlnaBrowse.source = "";
+    loadLibrary();
   }
 }
 
@@ -613,10 +763,15 @@ function navigate() {
   text("#page-title", pages[page][0]);
   text("#page-subtitle", pages[page][1]);
   document.title = page === "overview" ? "Audio Station" : `${pages[page][0]} · Audio Station`;
-  if (page === "library") loadLibrary();
+  if (page === "library") {
+    requestDlna();
+    openLibrary(dlnaBrowse.source);
+  }
   if (page === "settings") {
     detectOutputs();
     inspectUpdate();
+    requestNetwork();
+    requestDlna();
   }
 }
 
@@ -648,6 +803,22 @@ document.addEventListener("click", (event) => {
     loadLibrary({ path: data.folder, query: "" });
   }
   if ("track" in data) player(`${data.mode}-track`, data.track, data.mode === "add" ? "Titre ajouté à la file." : "");
+  if (data.openNetwork) {
+    library.path = data.openNetwork;
+    library.query = "";
+    $("#library-search input").value = "";
+    dlnaBrowse.source = "";
+  }
+  if (data.retryNetwork) requestNetwork({ action: "retry", id: data.retryNetwork });
+  if (data.removeNetwork) requestNetwork({ action: "remove", id: data.removeNetwork });
+  if (data.openDlna) dlnaBrowse.source = data.openDlna;
+  if (data.addDlna) requestDlna({ action: "add", id: data.addDlna });
+  if (data.removeDlna) requestDlna({ action: "remove", id: data.removeDlna });
+  if ("dlnaFolder" in data) loadDlna([...dlnaBrowse.trail, { id: data.dlnaFolder, name: data.dlnaLabel }]);
+  if ("dlnaCrumb" in data) loadDlna(dlnaBrowse.trail.slice(0, Number(data.dlnaCrumb) + 1));
+  if ("dlnaTrack" in data) change("/api/dlna/play",
+    { source: dlnaBrowse.source, id: data.dlnaTrack, immediate: data.mode === "play" },
+    data.mode === "add" ? "Titre ajouté à la file." : "");
   if (data.feed) loadPodcast(data.feed);
   if (data.episode) change("/api/podcasts/play", { feed: podcast.feed, key: data.episode, immediate: data.mode === "play" },
     data.mode === "add" ? "Épisode ajouté à la file." : "");
@@ -670,6 +841,43 @@ $("#library-search").addEventListener("submit", (event) => {
   loadLibrary({ query: event.currentTarget.elements.query.value.trim() });
 });
 $("#library-more").addEventListener("click", () => loadLibrary({ append: true }));
+$("#library-source").addEventListener("change", (event) => openLibrary(event.target.value));
+$("#dlna-more").addEventListener("click", () => loadDlna(dlnaBrowse.trail, true));
+$("#discover-dlna").addEventListener("click", () => requestDlna({ action: "discover" }));
+$("#network-library-form [name=address]").addEventListener("input", (event) => {
+  $("#smb-credentials").hidden = /^nfs:\/\/|^[^/]+:\//i.test(event.target.value) &&
+    !/^smb:\/\//i.test(event.target.value);
+});
+$("#network-library-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { name, address, username, password } = form.elements;
+  const request = { action: "add", name: name.value.trim(), address: address.value.trim() };
+  if (!$("#smb-credentials").hidden) {
+    request.username = username.value;
+    request.password = password.value;
+  }
+  if (await requestNetwork(request)) {
+    form.reset();
+    $("#smb-credentials").hidden = false;
+    $("#smb-credentials").open = false;
+  } else {
+    password.value = "";
+  }
+});
+$("#remember-session").addEventListener("change", async (event) => {
+  const checkbox = event.currentTarget;
+  checkbox.disabled = true;
+  try {
+    applySession(await api("/api/auth/remember", { enabled: checkbox.checked }));
+    toast(checkbox.checked ? "Connexion mémorisée sur cet appareil." : "Connexion mémorisée désactivée.");
+  } catch (error) {
+    checkbox.checked = Boolean(session?.remember);
+    toast(error.message, true);
+  } finally {
+    checkbox.disabled = false;
+  }
+});
 $("#auth-retry").addEventListener("click", checkSession);
 $("#login-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -753,3 +961,7 @@ buildServices();
 checkSession();
 setInterval(refresh, 1800);
 setInterval(() => { if (canUseStation() && updateInProgress()) inspectUpdate(); }, 3000);
+setInterval(() => {
+  if (canUseStation() && activePage === "settings" && networkLibraries.some((item) =>
+    ["pending", "removing"].includes(item.status))) requestNetwork();
+}, 3500);

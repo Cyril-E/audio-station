@@ -17,6 +17,7 @@ LOG = logging.getLogger(__name__)
 USERNAME = "station"
 COOKIE_NAME = "audio_station_session"
 SESSION_SECONDS = 12 * 60 * 60
+REMEMBER_SECONDS = 365 * 24 * 60 * 60
 SESSION_LIMIT = 32
 PASSWORD_MIN = 12
 PASSWORD_MAX = 256
@@ -43,12 +44,12 @@ def session_token(header):
     return entry.value if entry and len(entry.value) == 43 else ""
 
 
-def session_cookie(token, secure=False):
+def session_cookie(token, secure=False, *, remember=False):
     cookie = SimpleCookie()
     cookie[COOKIE_NAME] = token
     entry = cookie[COOKIE_NAME]
     entry["path"] = "/"
-    entry["max-age"] = SESSION_SECONDS if token else 0
+    entry["max-age"] = (REMEMBER_SECONDS if remember else SESSION_SECONDS) if token else 0
     entry["httponly"] = True
     entry["samesite"] = "Strict"
     if secure:
@@ -67,6 +68,10 @@ def _password_bytes(value):
 
 def _derive(password, salt, iterations):
     return hashlib.pbkdf2_hmac("sha256", password, salt, iterations)
+
+
+def _token_digest(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def _initial_password(path):
@@ -96,6 +101,7 @@ class Authentication:
         self.path = state_dir / "credentials.json"
         self.initial_path = state_dir / "access-code"
         self.sessions = {}
+        self.remembered = {}
         self.failures = deque()
         self.credentials = None
         self.initial = None
@@ -110,6 +116,13 @@ class Authentication:
             if len(salt) != 16 or len(digest) != 32 or not 1 <= iterations <= 2_000_000:
                 raise RuntimeError("Les identifiants de la station sont incomplets.")
             self.credentials = salt, digest, iterations
+            remembered = data.get("remembered")
+            if isinstance(remembered, dict):
+                now = time.time()
+                valid = ((key, expiry) for key, expiry in remembered.items()
+                         if len(key) == 64 and all(char in "0123456789abcdef" for char in key)
+                         and type(expiry) is int and expiry > now)
+                self.remembered = dict(sorted(valid, key=lambda item: item[1])[-SESSION_LIMIT:])
             self._retire_initial()
         else:
             self.initial = _initial_password(self.initial_path)
@@ -120,19 +133,21 @@ class Authentication:
         except OSError:
             LOG.warning("Impossible de retirer le fichier du mot de passe initial.")
 
-    def _authenticated(self, token):
+    def _session(self, token):
         expiry = self.sessions.get(token)
         if expiry is not None and expiry > time.monotonic():
-            return True
+            return True, False
         self.sessions.pop(token, None)
-        return False
+        valid = bool(token and self.remembered.get(_token_digest(token), 0) > time.time())
+        return valid, valid
 
     def status(self, token):
         with self.lock:
-            authenticated = self._authenticated(token)
+            authenticated, remember = self._session(token)
             return {
                 "authenticated": authenticated,
                 "passwordChangeRequired": authenticated and self.credentials is None,
+                "remember": remember,
                 "demo": False,
                 "username": USERNAME,
             }
@@ -145,6 +160,39 @@ class Authentication:
         token = secrets.token_urlsafe(32)
         self.sessions[token] = now + SESSION_SECONDS
         return token
+
+    def _store(self, credentials, remembered):
+        salt, digest, rounds = credentials
+        save_json(self.path, {
+            "algorithm": "pbkdf2-sha256", "salt": salt.hex(), "hash": digest.hex(),
+            "iterations": rounds, "remembered": remembered,
+        })
+        self.credentials = credentials
+        self.remembered = remembered
+
+    def remember_session(self, token, enabled):
+        with self.lock:
+            if not self._session(token)[0]:
+                raise AuthError("Connectez-vous à la station.", 401, "authentication_required")
+            if self.credentials is None:
+                raise AuthError("Modifiez le mot de passe initial pour utiliser la station.",
+                                403, "password_change_required")
+            if not isinstance(enabled, bool):
+                raise AuthError("Indiquez si cet appareil doit rester connecté.", 400, "invalid_remember")
+
+            now = time.time()
+            current = _token_digest(token)
+            remembered = {key: expiry for key, expiry in self.remembered.items()
+                          if expiry > now and key != current}
+            persistent = secrets.token_urlsafe(32) if enabled else None
+            if persistent:
+                remembered[_token_digest(persistent)] = int(now) + REMEMBER_SECONDS
+                if len(remembered) > SESSION_LIMIT:
+                    del remembered[min(remembered, key=remembered.get)]
+            if remembered != self.remembered:
+                self._store(self.credentials, remembered)
+            self.sessions.pop(token, None)
+            return persistent or self._new_session()
 
     def _verify(self, value, peer):
         now = time.monotonic()
@@ -173,7 +221,8 @@ class Authentication:
 
     def change_password(self, token, current, new, peer):
         with self.lock:
-            if not self._authenticated(token):
+            authenticated, remember = self._session(token)
+            if not authenticated:
                 raise AuthError("Connectez-vous à la station.", 401, "authentication_required")
             password = _password_bytes(new)
             if not password or len(new) < PASSWORD_MIN or not new.strip():
@@ -186,17 +235,18 @@ class Authentication:
 
             salt = secrets.token_bytes(16)
             digest = _derive(password, salt, ITERATIONS)
-            save_json(self.path, {
-                "algorithm": "pbkdf2-sha256", "salt": salt.hex(), "hash": digest.hex(),
-                "iterations": ITERATIONS,
-            })
-            self.credentials = salt, digest, ITERATIONS
+            persistent = secrets.token_urlsafe(32) if remember else None
+            remembered = {_token_digest(persistent): int(time.time()) + REMEMBER_SECONDS} if persistent else {}
+            self._store((salt, digest, ITERATIONS), remembered)
             self.initial = None
             self.sessions.clear()
             self.failures.clear()
             self._retire_initial()
-            return self._new_session()
+            return persistent or self._new_session()
 
     def logout(self, token):
         with self.lock:
+            digest = _token_digest(token)
+            if digest in self.remembered:
+                self._store(self.credentials, {key: expiry for key, expiry in self.remembered.items() if key != digest})
             self.sessions.pop(token, None)

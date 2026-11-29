@@ -32,6 +32,8 @@ Pour installer depuis une copie du dépôt, exécutez `sudo bash deployment/inst
 2. Connectez-vous avec l’identifiant **station** et le mot de passe initial généré pour ce Pi. En mode Lite, affichez-le dans le Terminal avec `sudo cat /var/lib/audio-station/access-code`. En mode Desktop, lisez `~/.local/state/audio-station/access-code` depuis le compte du bureau après son premier démarrage.
 3. Choisissez un nouveau mot de passe d’au moins douze caractères. Audio Station l’exige avant de donner accès au lecteur. Vous pouvez ensuite le modifier dans **Réglages → Compte**.
 
+Dans **Réglages → Compte**, cochez **Rester connecté sur cet appareil** pour garder la session sur ce navigateur pendant un an, même après un redémarrage du Pi. La déconnexion ou la désactivation de la case révoque la session mémorisée. Un changement de mot de passe révoque les autres sessions.
+
 Lors de la mise à niveau d’une ancienne installation, le code d’accès existant sert de mot de passe initial. L’interface web est conçue pour le réseau local ou un accès privé.
 
 ## Sortie audio et noms des récepteurs
@@ -48,15 +50,21 @@ Les paquets standard fournissent AirPlay classique. AirPlay 2 nécessite une com
 
 ## Bibliothèque NAS
 
-Montez le partage en lecture seule sur `/srv/audio-station/music` avec le compte du service. Dans **Bibliothèque**, cliquez sur **Indexer le NAS**. Le point de montage peut être défini avec `AUDIO_STATION_MUSIC` dans `/etc/audio-station.env`.
+Dans **Réglages → Bibliothèques réseau**, donnez un nom à votre partage et saisissez son adresse, par exemple `smb://nas.local/Musique` ou `nfs://nas.local/export/musique?version=4`. Si SMB exige une connexion, indiquez le nom d’utilisateur et le mot de passe dans **Identifiants SMB**. Préférez un compte NAS en lecture seule. Les données du compte restent dans le dossier de données privé de la station.
 
-Exemple d’entrée SMB dans `/etc/fstab`. Remplacez le NAS, le partage et les identifiants numériques. Utilisez ceux du compte `audio-station` en mode Lite ou ceux du compte du bureau en mode Desktop.
+Une fois le partage connecté, ouvrez-le dans **Bibliothèques → Dossiers et partages NAS**. La première indexation peut prendre du temps. Le bouton **Indexer le NAS** actualise les dossiers et les partages enregistrés. Pour NFS, l’export doit autoriser la lecture depuis le Pi. [Accès aux partages réseau avec MPD](https://mpd.readthedocs.io/en/stable/protocol.html#mounts-and-neighbors).
+
+Un partage déjà monté par le système reste accessible sous `/srv/audio-station/music`. Le point de montage peut être défini avec `AUDIO_STATION_MUSIC` dans `/etc/audio-station.env`. Pour cette méthode, voici un exemple SMB dans `/etc/fstab`. Remplacez le NAS, le partage et les identifiants numériques. Utilisez ceux du compte `audio-station` en mode Lite ou ceux du compte du bureau en mode Desktop.
 
 ```fstab
 //nas.local/Musique /srv/audio-station/music cifs credentials=/etc/audio-station-nas,ro,_netdev,nofail,x-systemd.automount,uid=UID,gid=GID,file_mode=0640,dir_mode=0750 0 0
 ```
 
 Placez `username=…` et `password=…` dans `/etc/audio-station-nas`, accessible à root avec le mode `0600`. Avec NFS, utilisez le chemin d’export et des droits de lecture pour le compte du service.
+
+## Serveurs DLNA / UPnP
+
+Dans **Réglages → Serveurs DLNA / UPnP**, cliquez sur **Détecter les serveurs**, puis ajoutez le serveur voulu. Il apparaît ensuite dans le sélecteur de **Bibliothèques**. Parcourez ses dossiers, lancez un titre ou ajoutez-le à la file d’attente. Le Pi et le serveur doivent partager un réseau local IPv4 où la découverte SSDP circule. L’interface affiche les ressources audio proposées par le serveur via HTTP.
 
 ## Services web
 

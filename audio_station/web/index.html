@@ -133,17 +133,27 @@
       </section>
     </div>
 
-    <section id="library" class="panel work-panel" data-page hidden aria-label="Bibliothèque NAS">
-      <div class="tools">
-        <form id="library-search" class="search-form">
-          <label class="field search-field"><span data-icon="search"></span><input name="query" type="search" aria-label="Chercher dans la bibliothèque" placeholder="Titre, artiste ou album" maxlength="120"></label>
-          <button class="button secondary" type="submit">Rechercher</button>
-        </form>
-        <button class="button secondary" data-command="update"><span data-icon="refresh"></span><span id="scan-label">Indexer le NAS</span></button>
+    <section id="library" class="panel work-panel" data-page hidden aria-label="Bibliothèques">
+      <label class="source-picker" for="library-source"><span class="stack-label">Bibliothèque</span>
+        <select id="library-source"><option value="">Dossiers et partages NAS</option></select>
+      </label>
+      <div id="mpd-library">
+        <div class="tools">
+          <form id="library-search" class="search-form">
+            <label class="field search-field"><span data-icon="search"></span><input name="query" type="search" aria-label="Chercher dans la bibliothèque" placeholder="Titre, artiste ou album" maxlength="120"></label>
+            <button class="button secondary" type="submit">Rechercher</button>
+          </form>
+          <button class="button secondary" data-command="update"><span data-icon="refresh"></span><span id="scan-label">Indexer le NAS</span></button>
+        </div>
+        <nav class="breadcrumbs" id="library-path" aria-label="Dossier actuel"></nav>
+        <div id="library-results" class="results"></div>
+        <button type="button" class="button secondary more" id="library-more" hidden>Charger plus de titres</button>
       </div>
-      <nav class="breadcrumbs" id="library-path" aria-label="Dossier actuel"></nav>
-      <div id="library-results" class="results"></div>
-      <button type="button" class="button secondary more" id="library-more" hidden>Charger plus de titres</button>
+      <div id="dlna-library" hidden>
+        <nav class="breadcrumbs" id="dlna-path" aria-label="Dossier DLNA actuel"></nav>
+        <div id="dlna-results" class="results"></div>
+        <button type="button" class="button secondary more" id="dlna-more" hidden>Afficher la suite</button>
+      </div>
     </section>
 
     <section id="podcasts" class="panel work-panel" data-page hidden aria-label="Podcasts">
@@ -202,6 +212,30 @@
         <button class="button secondary" data-command="update"><span data-icon="refresh"></span>Indexer la bibliothèque</button>
       </section>
       <section class="panel work-panel detail-panel">
+        <h2>Bibliothèques réseau</h2>
+        <div class="results" id="network-libraries"></div>
+        <form class="fields" id="network-library-form">
+          <label><span class="stack-label">Nom du partage</span><input name="name" type="text" placeholder="Musique du NAS" maxlength="50" required></label>
+          <label><span class="stack-label">Adresse SMB ou NFS</span><input name="address" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="smb://nas.local/Musique" maxlength="2048" required></label>
+          <details class="settings-hint" id="smb-credentials">
+            <summary>Identifiants SMB</summary>
+            <div class="fields">
+              <label><span class="stack-label">Utilisateur SMB</span><input name="username" type="text" autocomplete="off" autocapitalize="none" maxlength="128"></label>
+              <label><span class="stack-label">Mot de passe SMB</span><input name="password" type="password" autocomplete="new-password" maxlength="256"></label>
+            </div>
+          </details>
+          <p class="inline-error" id="network-library-error" role="alert" hidden></p>
+          <button class="button primary" type="submit">Ajouter le partage</button>
+        </form>
+      </section>
+      <section class="panel work-panel detail-panel">
+        <h2>Serveurs DLNA / UPnP</h2>
+        <div class="results" id="saved-dlna"></div>
+        <button class="button secondary" type="button" id="discover-dlna"><span data-icon="search"></span>Détecter les serveurs</button>
+        <p class="settings-hint" id="dlna-discovery-status" role="status"></p>
+        <div class="results" id="discovered-dlna"></div>
+      </section>
+      <section class="panel work-panel detail-panel">
         <h2>Mises à jour</h2>
         <dl><div><dt>Version installée</dt><dd id="installed-version">—</dd></div><div><dt>Dernière version GitHub</dt><dd id="latest-version">—</dd></div></dl>
         <p class="settings-hint" id="update-status" role="status"></p>
@@ -212,6 +246,7 @@
       </section>
       <section class="panel work-panel" id="account-settings" hidden>
         <h2>Compte</h2>
+        <label class="check-row"><input type="checkbox" id="remember-session"><span><strong>Rester connecté sur cet appareil</strong><small>Conserve la session pendant un an sur ce navigateur, même après un redémarrage du Pi.</small></span></label>
         <form class="fields" id="change-password-form">
           <label><span class="stack-label">Mot de passe actuel</span><input name="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
           <label><span class="stack-label">Nouveau mot de passe</span><input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>

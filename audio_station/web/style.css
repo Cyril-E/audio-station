@@ -229,6 +229,9 @@ button.result-row:hover { background: #f0f3eb; }
 .settings-hint { color: var(--muted); font-size: .85rem; line-height: 1.4; }
 .settings-hint:empty { display: none; }
 .detail-panel > .settings-hint { margin-bottom: 14px; }
+.source-picker { display: grid; max-width: 410px; margin-bottom: 16px; }
+#network-library-form, #discover-dlna, #smb-credentials .fields { margin-top: 12px; }
+#smb-credentials summary { cursor: pointer; }
 .page-status { display: grid; justify-items: end; flex: 0 0 auto; gap: 5px; }
 .version-label { font-size: .76rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .settings-names { display: grid; gap: 13px; max-width: 415px; }
