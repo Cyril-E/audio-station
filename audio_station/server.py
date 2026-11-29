@@ -243,10 +243,7 @@ class Request(BaseHTTPRequestHandler):
         names = parse_qs(parsed.query, max_num_fields=2, keep_blank_values=True).get("name", [])
         if len(names) != 1:
             raise StationError("Le nom du fichier est requis.")
-        try:
-            name = self.server.station.local_music.receive(self.rfile, names[0], int(lengths[0]))
-        except LocalMusicError as error:
-            raise StationError(str(error), error.status) from error
+        name = self.server.station.local_music.receive(self.rfile, names[0], int(lengths[0]))
         self._json({"name": name}, 201)
 
     def _get(self):
@@ -299,6 +296,11 @@ class Request(BaseHTTPRequestHandler):
         elif parsed.path == "/api/library":
             offset = integer(int(param("offset", "0")), 0, 10**6)
             self._json(station.library(param("path"), param("q").strip()[:120], offset))
+        elif parsed.path == "/api/library/imports":
+            if self.server.demo:
+                raise StationError("Les fichiers déposés sont accessibles sur le Pi.", 409)
+            offset = integer(int(param("offset", "0")), 0, 10**6)
+            self._json(station.local_music.files(offset, 100))
         elif parsed.path == "/api/network-libraries":
             self._json([] if self.server.demo else station.network_libraries())
         elif parsed.path == "/api/dlna":
@@ -460,6 +462,12 @@ class Request(BaseHTTPRequestHandler):
         station = self.server.station
         if self.path == "/api/player":
             station.player_action(data)
+        elif self.path == "/api/library/imports":
+            if self.server.demo:
+                raise StationError("Les fichiers déposés sont accessibles sur le Pi.", 409)
+            station.remove_import(data.get("name"), data.get("revision"))
+            self._json({"removed": True})
+            return
         elif self.path == "/api/settings":
             station.settings(data)
             self.server.announce()
@@ -563,7 +571,7 @@ class Request(BaseHTTPRequestHandler):
             self._json({"error": str(error), "code": error.code}, error.status, headers)
         except UpdateError as error:
             self._json({"error": str(error)}, 409)
-        except StationError as error:
+        except (StationError, LocalMusicError) as error:
             self._json({"error": str(error)}, error.status)
         except NetworkLibraryError as error:
             self._json({"error": str(error)}, error.status)

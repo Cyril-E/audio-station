@@ -323,6 +323,8 @@ input[type="text"], input[type="url"], select { border: 1px solid var(--input-li
 .button.primary:hover:not(:disabled) { background: var(--green-hover); }
 .button.secondary { border-color: var(--input-line); background: var(--secondary); color: var(--ink); }
 .button.secondary:hover:not(:disabled) { background: var(--mint); }
+.button.danger { border-color: var(--danger); background: var(--surface); color: var(--danger); }
+.button.danger:hover:not(:disabled) { background: var(--soft); }
 .button:disabled { opacity: .5; }
 .text-button { display: inline-flex; gap: 6px; align-items: center; border: 0; padding: 0; background: transparent; color: var(--accent-text); font-size: .84rem; font-weight: 760; text-align: left; }
 .text-button:hover { text-decoration: underline; }
@@ -360,6 +362,10 @@ input[type="text"], input[type="url"], select { border: 1px solid var(--input-li
 .local-upload-note, .local-upload-result { margin-top: 8px; }
 .local-upload-result progress { display: block; width: 100%; max-width: 300px; accent-color: var(--green); margin-bottom: 4px; }
 .local-upload-result ul { margin: 6px 0 0; padding-inline-start: 21px; overflow-wrap: anywhere; }
+.local-file-manager { margin-top: 14px; }
+.local-file-manager summary { color: var(--accent-text); cursor: pointer; font-size: .88rem; font-weight: 710; }
+.result-row .remove-import { color: var(--danger); }
+#remove-import-name { overflow-wrap: anywhere; }
 .results { margin-top: 14px; }
 .results h3 { font-size: 1.1rem; margin: 5px 0 12px; letter-spacing: -.03em; }
 .results .list-head { margin-bottom: 12px; }

@@ -16,7 +16,7 @@ import time
 from urllib.parse import urlsplit
 
 from .bluetooth import BluetoothError, BluetoothReceiver
-from .local_music import IMPORT_DIRECTORY, IMPORT_LABEL, LocalMusic
+from .local_music import IMPORT_DIRECTORY, IMPORT_LABEL, LocalMusic, filename
 from .mpd import Mpd, MpdCommandError, MpdError, argument, records, seconds, track
 from .nas import MOUNT_ID, NetworkLibraries, NetworkLibraryError, redact_storage_message
 from .outputs import OutputDiscoveryError, alsa_outputs, pulse_outputs
@@ -440,6 +440,18 @@ class Station:
                 raise StationError("La file a changé. Réessayez pour afficher la suite.", 409)
             return {"queue": queue, "queueVersion": version}
 
+    def remove_import(self, name, revision):
+        filename(name)
+        path = f"{IMPORT_DIRECTORY}/{name}"
+        with self.lock:
+            if self._running(self.mpd_process):
+                with self._mpd() as mpd:
+                    status = dict(mpd.command("status"))
+                    if (status.get("state") in ("play", "pause")
+                            and dict(mpd.command("currentsong")).get("file") == path):
+                        raise StationError("Arrêtez la lecture ou choisissez un autre titre avant de supprimer ce fichier.", 409)
+            self.local_music.remove(name, revision)
+
     def library(self, path, query, offset):
         path = local_path(path, allow_root=True)
         names = self.network.directories()
@@ -455,8 +467,13 @@ class Station:
                 result = records(mpd.command("search", expression, "window", f"{offset}:{offset + PAGE + 1}"))
                 page = [self._track(row) for row in result[:PAGE]]
                 return {"directories": [], "directoryNames": names, "tracks": page, "more": len(result) > PAGE}
-            result = records(mpd.command("lsinfo", *((path,) if path else ())),
-                             ("file", "directory", "playlist"))
+            try:
+                listing = mpd.command("lsinfo", *((path,) if path else ()))
+            except MpdCommandError as error:
+                if path != IMPORT_DIRECTORY or str(error) != "No such directory":
+                    raise
+                listing = []
+            result = records(listing, ("file", "directory", "playlist"))
         directories = [
             row["directory"] for row in result if "directory" in row
             and (not MOUNT_ID.fullmatch(row["directory"]) or row["directory"] in names)

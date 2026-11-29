@@ -181,6 +181,11 @@
           <p id="local-upload-status" role="status"></p>
           <ul id="local-upload-errors" hidden></ul>
         </div>
+        <details id="local-file-manager" class="local-file-manager" hidden>
+          <summary>Gérer les fichiers déposés</summary>
+          <div id="local-file-results" class="results"></div>
+          <button type="button" class="button secondary more" id="local-files-more" hidden>Afficher d’autres fichiers</button>
+        </details>
         <nav class="breadcrumbs" id="library-path" aria-label="Dossier actuel"></nav>
         <div id="library-results" class="results"></div>
         <button type="button" class="button secondary more" id="library-more" hidden>Charger plus de titres</button>
@@ -454,6 +459,18 @@
       <p>La lecture en cours sera arrêtée.</p>
       <div class="dialog-actions"><button class="button secondary" type="button" data-dismiss>Annuler</button><button class="button primary" type="button" data-command="clear" data-dismiss>Vider la file</button></div>
     </div>
+  </dialog>
+  <dialog id="remove-import-dialog" aria-labelledby="remove-import-title" aria-describedby="remove-import-name remove-import-detail">
+    <form id="remove-import-form" class="dialog-body">
+      <h2 id="remove-import-title">Supprimer le fichier du Pi</h2>
+      <p><strong id="remove-import-name"></strong></p>
+      <p id="remove-import-detail">Cette suppression est définitive.</p>
+      <p class="inline-error" id="remove-import-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="button secondary" type="button" data-dismiss autofocus>Annuler</button>
+        <button class="button danger" type="submit">Supprimer le fichier</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="station-share-dialog" aria-labelledby="share-dialog-title" aria-describedby="share-target share-dialog-instructions">
     <div class="dialog-body">

@@ -52,6 +52,8 @@ Les paquets standard fournissent AirPlay classique. AirPlay 2 nécessite une com
 
 Dans **Bibliothèques**, déposez des fichiers audio sur la zone d’import ou cliquez pour les sélectionner. La station les conserve dans `/srv/audio-station/music/audio-station-imports` et les indexe dans **Fichiers déposés sur le Pi**. La limite est de 512 Mio par fichier. Un fichier portant le même nom est refusé pour préserver le morceau enregistré.
 
+Dans **Bibliothèques → Gérer les fichiers déposés**, utilisez la corbeille à côté du fichier, puis confirmez sa suppression définitive du Pi. La liste affiche aussi les fichiers en attente d’indexation. Audio Station retire le titre de la bibliothèque et de la file d’attente lors de la réindexation. Pour supprimer le titre sélectionné pendant la lecture ou la pause, arrêtez le lecteur ou choisissez un autre morceau.
+
 Si le dossier musical principal du Pi correspond à un montage NAS, utilisez un dossier musical local et ajoutez le NAS dans les réglages de bibliothèques réseau pour activer le dépôt sur le Pi.
 
 Dans la file d’attente, utilisez la poignée d’un morceau pour le déplacer sans interrompre le morceau en cours. Au clavier, la poignée permet aussi de déplacer un titre. Le mini-lecteur reste disponible pendant la lecture et la pause.

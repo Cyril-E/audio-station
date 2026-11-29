@@ -1,4 +1,4 @@
-"""Stream uploads into a directory indexed by the local MPD instance."""
+"""Manage audio files deposited in the local MPD library."""
 
 import contextlib
 import errno
@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import threading
 import time
 import unicodedata
@@ -54,6 +55,10 @@ def is_local_storage(directory):
     return max(matches, default=(0, ""))[1] not in NETWORK_FILESYSTEMS
 
 
+def _revision(info):
+    return f"{info.st_dev:x}:{info.st_ino:x}:{info.st_ctime_ns:x}:{info.st_size:x}"
+
+
 class LocalMusic:
     def __init__(self, directory):
         self.directory = directory / IMPORT_DIRECTORY
@@ -70,6 +75,57 @@ class LocalMusic:
     def available(self):
         return (self.local and not self.directory.is_symlink() and self.directory.is_dir()
                 and os.access(self.directory, os.W_OK | os.X_OK))
+
+    @contextlib.contextmanager
+    def _open_directory(self):
+        directory = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            yield directory
+        finally:
+            os.close(directory)
+
+    def files(self, offset, count):
+        if not is_local_storage(self.directory):
+            raise LocalMusicError("Les fichiers déposés doivent être stockés sur le Pi.", 409)
+        files = []
+        try:
+            with self._open_directory() as directory, os.scandir(directory) as entries:
+                for entry in entries:
+                    try:
+                        filename(entry.name)
+                        info = entry.stat(follow_symlinks=False)
+                    except (FileNotFoundError, LocalMusicError):
+                        continue
+                    if stat.S_ISREG(info.st_mode):
+                        files.append({"name": entry.name, "revision": _revision(info)})
+        except OSError as error:
+            raise LocalMusicError("Le dossier des fichiers déposés est indisponible.", 503) from error
+        files.sort(key=lambda item: (item["name"].casefold(), item["name"]))
+        return {"files": files[offset:offset + count], "more": len(files) > offset + count}
+
+    def remove(self, name, revision):
+        # Keep the exact name returned by the directory listing.
+        filename(name)
+        if not isinstance(revision, str) or not revision:
+            raise LocalMusicError("Sélectionnez à nouveau le fichier à supprimer.")
+        if not is_local_storage(self.directory):
+            raise LocalMusicError("La suppression est réservée aux fichiers déposés sur le Pi.", 409)
+        if not self.transfer.acquire(blocking=False):
+            raise LocalMusicError("Un transfert est en cours sur le Pi. Réessayez dans un instant.", 409)
+        try:
+            with self._open_directory() as directory:
+                try:
+                    info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                    if not stat.S_ISREG(info.st_mode) or _revision(info) != revision:
+                        raise LocalMusicError("Le fichier a changé. Actualisez la liste avant de le supprimer.", 409)
+                    os.unlink(name, dir_fd=directory)
+                except FileNotFoundError:
+                    pass
+                self.pending_index.set()
+        except OSError as error:
+            raise LocalMusicError("Impossible de supprimer le fichier dans le dossier de dépôt.", 503) from error
+        finally:
+            self.transfer.release()
 
     def index(self, endpoint):
         if not self.pending_index.is_set() or time.monotonic() < self.next_index:
@@ -91,11 +147,8 @@ class LocalMusic:
         if not self.transfer.acquire(blocking=False):
             raise LocalMusicError("Un autre dépôt est en cours sur le Pi. Réessayez dans un instant.", 409)
         try:
-            directory = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
+            with self._open_directory() as directory:
                 self._write(directory, source, name, length)
-            finally:
-                os.close(directory)
         except FileExistsError as error:
             raise LocalMusicError("Un fichier de ce nom existe déjà dans les dépôts du Pi.", 409) from error
         except TimeoutError as error:

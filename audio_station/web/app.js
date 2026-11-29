@@ -127,7 +127,10 @@ let podcastVersion = 0;
 let library = { path: "", query: "", offset: 0, rows: [], directories: [] };
 const importDirectory = "audio-station-imports";
 let localUploadBusy = false;
-let uploadedLibraryChanged = false;
+let localLibraryRefresh = "";
+let importFilesRequest = 0;
+let importFilesOffset = 0;
+let importRemoval = null;
 let podcast = { feed: "", data: null, visible: 25 };
 let podcastOverviewRequest = 0;
 let podcastOverviewRevision = null;
@@ -249,6 +252,10 @@ function applySession(result) {
     libraryVersion++;
     library = { path: "", query: "", offset: 0, rows: [], directories: [] };
     $("#library-search input").value = "";
+    importFilesRequest++;
+    $("#local-file-manager").open = false;
+    $("#local-file-results").replaceChildren();
+    localLibraryRefresh = "";
     podcastVersion++;
     podcastOverviewRequest++;
     podcastOverviewRevision = null;
@@ -819,11 +826,13 @@ async function loadLibrary({ path = library.path, query = library.query, append 
 function renderLocalUpload() {
   $("#local-upload").hidden = !state?.localUploadAvailable;
   $("#local-upload-unavailable").hidden = !state || state.demo || state.localUploadAvailable;
+  $("#local-file-manager").hidden = !state?.localUploadAvailable;
   $("#choose-local-files").disabled = localUploadBusy;
-  if (uploadedLibraryChanged && state?.mpdAvailable && !state.indexing) {
-    uploadedLibraryChanged = false;
+  if (localLibraryRefresh && state?.mpdAvailable && !state.indexing) {
+    const showImports = localLibraryRefresh === "upload" && !library.query && !library.path;
+    localLibraryRefresh = "";
     if (activePage === "library" && !dlnaBrowse.source) {
-      loadLibrary(library.query || library.path ? {} : { path: importDirectory });
+      loadLibrary(showImports ? { path: importDirectory } : {});
     }
   }
 }
@@ -883,9 +892,73 @@ async function uploadLocalFiles(files) {
     text("#local-upload-status", added ? `${added} fichier${added > 1 ? "s déposés" : " déposé"} sur le Pi.` : "Aucun fichier déposé.");
     renderLocalUpload();
     if (added) {
-      uploadedLibraryChanged = true;
+      localLibraryRefresh = "upload";
+      if ($("#local-file-manager").open) loadImportFiles();
       refresh();
     }
+  }
+}
+
+async function loadImportFiles(append = false) {
+  if (!canUseStation()) return;
+  const request = ++importFilesRequest;
+  const offset = append ? importFilesOffset : 0;
+  const list = $("#local-file-results");
+  const more = $("#local-files-more");
+  more.disabled = true;
+  if (!append) {
+    list.innerHTML = '<p class="empty-message">Chargement des fichiers…</p>';
+    more.hidden = true;
+  }
+  try {
+    const result = await api(`/api/library/imports?offset=${offset}`);
+    if (request !== importFilesRequest) return;
+    const rows = result.files.map(({name, revision}) => `<div class="result-row">
+      <span class="result-icon">${icon("note")}</span>
+      <span class="result-copy"><strong>${escape(name)}</strong></span>
+      <button class="icon-button remove-import" type="button" data-remove-import="${escape(name)}" data-revision="${escape(revision)}"
+        title="Supprimer du Pi" aria-label="Supprimer ${escape(name)} du Pi">${icon("trash")}</button>
+    </div>`).join("");
+    if (append) list.insertAdjacentHTML("beforeend", rows);
+    else list.innerHTML = rows || '<p class="empty-message">Aucun fichier déposé.</p>';
+    importFilesOffset = offset + result.files.length;
+    more.hidden = !result.more;
+  } catch (error) {
+    if (request !== importFilesRequest) return;
+    if (append) toast(error.message, true);
+    else list.innerHTML = `<p class="empty-message">${escape(error.message)}</p>`;
+  } finally {
+    if (request === importFilesRequest) more.disabled = false;
+  }
+}
+
+function confirmImportRemoval(name, revision) {
+  importRemoval = { name, revision };
+  text("#remove-import-name", name);
+  displayError("#remove-import-error", "");
+  $("#remove-import-dialog").showModal();
+}
+
+async function removeImport(form) {
+  const dialog = $("#remove-import-dialog");
+  const buttons = form.querySelectorAll("button");
+  const submit = form.querySelector("[type=submit]");
+  if (!importRemoval || submit.disabled || !canUseStation()) return;
+  buttons.forEach((button) => { button.disabled = true; });
+  displayError("#remove-import-error", "");
+  try {
+    await api("/api/library/imports", importRemoval);
+    if (!canUseStation()) return;
+    dialog.close();
+    $("#local-file-manager summary").focus();
+    toast("Fichier supprimé du Pi.");
+    localLibraryRefresh = "delete";
+    refresh();
+  } catch (error) {
+    if (dialog.open) displayError("#remove-import-error", error.message);
+  } finally {
+    buttons.forEach((button) => { button.disabled = false; });
+    if ($("#local-file-manager").open) loadImportFiles();
   }
 }
 
@@ -1698,6 +1771,7 @@ document.addEventListener("click", (event) => {
   }
   if ("playId" in data) player("play-id", Number(data.playId));
   if ("removeId" in data) player("remove-id", Number(data.removeId));
+  if ("removeImport" in data) confirmImportRemoval(data.removeImport, data.revision);
   if ("folder" in data) {
     $("#library-search input").value = "";
     loadLibrary({ path: data.folder, query: "" });
@@ -1780,6 +1854,18 @@ $("#queue").addEventListener("keydown", (event) => {
 });
 $("#queue-more").addEventListener("click", () => loadMoreQueue(true));
 $("#library-more").addEventListener("click", () => loadLibrary({ append: true }));
+$("#local-file-manager").addEventListener("toggle", (event) => {
+  if (event.currentTarget.open) loadImportFiles();
+});
+$("#local-files-more").addEventListener("click", () => loadImportFiles(true));
+$("#remove-import-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  removeImport(event.currentTarget);
+});
+$("#remove-import-dialog").addEventListener("cancel", (event) => {
+  if (event.currentTarget.querySelector("[type=submit]").disabled) event.preventDefault();
+});
+$("#remove-import-dialog").addEventListener("close", () => { importRemoval = null; });
 $("#choose-local-files").addEventListener("click", () => $("#local-files").click());
 $("#local-files").addEventListener("change", (event) => {
   const files = [...event.currentTarget.files];
