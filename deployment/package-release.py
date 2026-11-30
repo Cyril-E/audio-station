@@ -18,6 +18,8 @@ def main():
     parser.add_argument("destination", type=Path, help="Directory to create the two release assets in")
     parser.add_argument("--matter-casting-bundle", type=Path,
                         help="ARM64 Matter Casting executable and accompanying notices")
+    parser.add_argument("--owntone-bundle", type=Path,
+                        help="ARM64 OwnTone executable, SQLite extension and license notices")
     args = parser.parse_args()
     version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
     _version(version)
@@ -35,6 +37,12 @@ def main():
             parser.error("Le moteur Matter Casting ARM64 et ses mentions de licence sont requis.")
         for path in (executable, *notices):
             files[f"deployment/matter-casting-arm64/{path.name}"] = path
+    if bundle := args.owntone_bundle:
+        for name in ("owntone", "owntone-sqlext.so", "COPYING.txt", "SOURCES.txt"):
+            path = bundle / name
+            if not path.is_file() or path.is_symlink():
+                parser.error(f"Le paquet OwnTone ARM64 doit contenir {name}.")
+            files[f"deployment/owntone-arm64/{name}"] = path
     args.destination.mkdir(parents=True, exist_ok=True)
     asset = args.destination / f"audio-station-v{version}.tar.gz"
 

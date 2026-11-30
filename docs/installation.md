@@ -95,7 +95,9 @@ Vérifiez que `nqptp.service` est actif avec `systemctl is-active nqptp.service`
 
 La sortie AirPlay 2 envoie la lecture d’Audio Station vers une ou plusieurs enceintes du réseau, comme des HomePod. Elle utilise une instance d’OwnTone réservée à la station. MPD lui transmet le son des radios, des podcasts et des bibliothèques. L’API d’OwnTone écoute en local sur le Pi. [OwnTone et AirPlay](https://owntone.github.io/owntone-server/audio-outputs/airplay/).
 
-Sur le Pi, installez les outils et bibliothèques nécessaires, puis compilez OwnTone depuis votre compte ordinaire. Le script récupère une version précise et configure son serveur HTTP pour le Pi.
+Sur Raspberry Pi OS Trixie 64 bits, le paquet GitHub installe OwnTone et ses bibliothèques lors de l’installation ou de la mise à jour d’Audio Station. La station lance OwnTone à la première détection des enceintes.
+
+Sur un Pi qui utilise une autre version du système, compilez OwnTone depuis votre compte ordinaire après avoir installé ses dépendances. Une installation manuelle conserve la priorité sur le moteur fourni dans le paquet.
 
 ```sh
 sudo apt install build-essential ca-certificates curl pkg-config python3 xz-utils \

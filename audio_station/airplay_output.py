@@ -5,6 +5,7 @@ import http.client
 import json
 import logging
 import os
+from pathlib import Path
 import pwd
 import shutil
 import socket
@@ -16,6 +17,8 @@ LOG = logging.getLogger(__name__)
 HOST = "127.0.0.1"
 OUTPUT_NAME = "Audio Station AirPlay 2"
 DEFAULT_BINARY = "/usr/local/libexec/audio-station/owntone/sbin/owntone"
+BUNDLED_ROOT = Path(__file__).resolve().parent.parent / "libexec" / "owntone"
+BUNDLED_BINARY = str(BUNDLED_ROOT / "sbin" / "owntone")
 
 
 class AirplayOutputError(Exception):
@@ -24,7 +27,8 @@ class AirplayOutputError(Exception):
 
 class AirplayOutput:
     def __init__(self, state, runtime):
-        self.binary = shutil.which(os.environ.get("AUDIO_STATION_OWNTONE", DEFAULT_BINARY))
+        override = os.environ.get("AUDIO_STATION_OWNTONE")
+        self.binary = shutil.which(override) if override else shutil.which(DEFAULT_BINARY) or shutil.which(BUNDLED_BINARY)
         self.state = state / "owntone"
         self.runtime = runtime / "owntone"
         self.fifo = self.runtime / "music" / "Audio Station"
@@ -85,13 +89,12 @@ class AirplayOutput:
             f'airplay {local_name} {{ exclude = true }}\n',
             encoding="utf-8",
         )
+        command = [self.binary, "-f", "-c", str(config), "-P", str(self.runtime / "owntone.pid"),
+                   "-w", str(webroot), "--mdns-no-rsp", "--mdns-no-daap", "--mdns-no-cname", "--mdns-no-web"]
+        if self.binary == BUNDLED_BINARY:
+            command.extend(["-s", str(BUNDLED_ROOT / "lib" / "owntone" / "owntone-sqlext.so")])
         with (self.runtime / "owntone.log").open("wb") as log:
-            self.process = subprocess.Popen(
-                [self.binary, "-f", "-c", str(config), "-P", str(self.runtime / "owntone.pid"),
-                 "-w", str(webroot), "--mdns-no-rsp", "--mdns-no-daap",
-                 "--mdns-no-cname", "--mdns-no-web"],
-                stdout=log, stderr=subprocess.STDOUT,
-            )
+            self.process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
         self.restart_deadline = time.monotonic() + 12
 
     def _request(self, path, payload=None):

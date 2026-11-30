@@ -65,6 +65,7 @@ class MatterCasting:
         self.ready = False
         self.deadline = 0
         self.pending = ""
+        self.pin_length = None
         self.devices = []
         self.target = None
         self.connected = None
@@ -93,6 +94,7 @@ class MatterCasting:
         process, self.process = self.process, None
         self.ready = False
         self.pending = ""
+        self.pin_length = None
         self.target = self.connected = None
         self.title = self.queued_title = None
         if process:
@@ -129,6 +131,8 @@ class MatterCasting:
         if name == "ready":
             self.ready = True
         elif name == "pin-required" and pending == "connect":
+            length = event.get("pinLength")
+            self.pin_length = length if type(length) is int and 1 <= length <= 8 else None
             self.pending = "pin"
         elif name == "connected" and pending in ("connect", "pin"):
             self.connected = self.target
@@ -162,11 +166,14 @@ class MatterCasting:
     def status(self):
         with self.lock:
             if self.process and (self.pending or not self.ready) and time.monotonic() > self.deadline:
+                awaiting_pin = self.pending == "pin"
                 self._close()
-                self.error = "Le récepteur Matter n’a pas répondu à temps. Relancez la détection."
+                self.error = ("Le délai de saisie du code Matter a expiré. Relancez la détection." if awaiting_pin
+                              else "Le récepteur Matter n’a pas répondu à temps. Relancez la détection.")
             return {"discoverable": self.browser is not None, "available": self.binary is not None,
                     "ready": self.ready, "starting": bool(self.process and not self.ready),
                     "devices": self.devices, "connected": self.connected, "pending": self.pending,
+                    "pinLength": self.pin_length if self.pending == "pin" else None,
                     "title": self.title, "error": self.error}
 
     def action(self, data):
@@ -185,8 +192,10 @@ class MatterCasting:
         with self.lock:
             if action == "pin" and self.pending == "pin":
                 pin = data.get("pin")
-                if not isinstance(pin, str) or not re.fullmatch(r"[0-9]{8}", pin) or not 1 <= int(pin) <= 99_999_998:
-                    raise StationError("Saisissez le code à huit chiffres du récepteur Matter.")
+                if (not isinstance(pin, str) or not re.fullmatch(r"[0-9]{1,8}", pin)
+                        or (self.pin_length and len(pin) != self.pin_length) or not 1 <= int(pin) <= 99_999_998):
+                    digits = f" à {self.pin_length} chiffres" if self.pin_length else " numérique"
+                    raise StationError(f"Saisissez le code{digits} du récepteur Matter.")
                 self._send("pin", 60, pin=int(pin))
                 return
             if action == "cancel" and self.pending in ("connect", "pin"):

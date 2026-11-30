@@ -99,8 +99,23 @@ fi
 if ((bluetooth)); then
     packages+=(bluez bluez-alsa-utils rfkill python3-dbus python3-gi)
 fi
+architecture=$(dpkg --print-architecture)
+owntone_bundle="$project/deployment/owntone-arm64"
+owntone_runtime=(libavformat61 libavcodec61 libavutil59 libavfilter10 libgpg-error0 libgcrypt20
+                 libplist-2.0-4 libjson-c5 libevent-pthreads-2.1-7t64 libevent-2.1-7t64 libxml2
+                 libsodium23 libcurl4t64 libconfuse2 zlib1g libavahi-common3 libavahi-client3
+                 libasound2t64 libsqlite3-0 libunistring5 libmount1 libuuid1)
+owntone_available=0
 apt-get update
 apt-get install -y "${packages[@]}"
+if [[ $architecture == arm64 && -f $owntone_bundle/owntone && -f $owntone_bundle/owntone-sqlext.so ]]; then
+    if apt-get --simulate install --no-upgrade "${owntone_runtime[@]}" >/dev/null 2>&1; then
+        apt-get install -y --no-upgrade "${owntone_runtime[@]}"
+        owntone_available=1
+    else
+        printf '%s\n' 'Le moteur OwnTone fourni nécessite les bibliothèques de Raspberry Pi OS Trixie.' >&2
+    fi
+fi
 for unit in "${units[@]}"; do
     if [[ $(systemctl show -P LoadState "$unit") == loaded ]]; then
         systemctl disable --now "$unit"
@@ -171,13 +186,24 @@ install -m 0644 "$project/deployment/build-owntone.sh" "$staged/build-owntone.sh
 install -m 0644 "$project/deployment/build-matter-casting.sh" "$staged/build-matter-casting.sh"
 install -m 0644 "$project/deployment/matter-casting-bridge.inc" "$staged/matter-casting-bridge.inc"
 matter_bundle="$project/deployment/matter-casting-arm64"
-if [[ $(dpkg --print-architecture) == arm64 && -f $matter_bundle/matter-casting ]]; then
+if [[ $architecture == arm64 && -f $matter_bundle/matter-casting ]]; then
     if /lib/ld-linux-aarch64.so.1 --list "$matter_bundle/matter-casting" >/dev/null 2>&1; then
         install -D -m 0755 "$matter_bundle/matter-casting" "$staged/libexec/matter-casting"
         install -d -m 0755 "$staged/licenses/matter-casting"
         install -m 0644 "$matter_bundle"/*.txt "$staged/licenses/matter-casting/"
     else
         printf '%s\n' 'Le moteur Matter Casting fourni nécessite des bibliothèques plus récentes.' >&2
+    fi
+fi
+if ((owntone_available)); then
+    if /lib/ld-linux-aarch64.so.1 --list "$owntone_bundle/owntone" >/dev/null 2>&1 &&
+       /lib/ld-linux-aarch64.so.1 --list "$owntone_bundle/owntone-sqlext.so" >/dev/null 2>&1; then
+        install -D -m 0755 "$owntone_bundle/owntone" "$staged/libexec/owntone/sbin/owntone"
+        install -D -m 0644 "$owntone_bundle/owntone-sqlext.so" "$staged/libexec/owntone/lib/owntone/owntone-sqlext.so"
+        install -D -m 0644 "$owntone_bundle/COPYING.txt" "$staged/licenses/owntone/COPYING.txt"
+        install -m 0644 "$owntone_bundle/SOURCES.txt" "$staged/licenses/owntone/SOURCES.txt"
+    else
+        printf '%s\n' 'Les bibliothèques installées sont incompatibles avec le moteur OwnTone fourni.' >&2
     fi
 fi
 if [[ -n $desktop_user ]]; then
