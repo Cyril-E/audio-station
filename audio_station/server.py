@@ -491,6 +491,10 @@ class Request(BaseHTTPRequestHandler):
             if self.server.demo:
                 raise StationError("Le récepteur YouTube est disponible sur le Pi.", 409)
             station.ytcast_action(data)
+        elif self.path == "/api/airplay-output":
+            if self.server.demo:
+                raise StationError("Les sorties AirPlay 2 sont disponibles sur le Pi.", 409)
+            station.airplay_output_action(data)
         elif self.path == "/api/outputs":
             self._json(station.select_output(data))
             return

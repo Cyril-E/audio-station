@@ -91,6 +91,30 @@ sudo systemctl restart audio-station.service
 
 Vérifiez que `nqptp.service` est actif avec `systemctl is-active nqptp.service` et que `avahi-browse -rt _airplay._tcp` affiche le nom AirPlay de la station sur le port TCP 7000. Sur l’iPhone relié au même réseau, lancez un morceau, puis sélectionnez le Pi et les autres enceintes dans **Centre de contrôle → AirPlay**. Vérifiez que les enceintes restent synchronisées pendant la lecture, la pause et la reprise. [Sélection de plusieurs enceintes depuis l’iPhone](https://support.apple.com/fr-ca/105068).
 
+## Envoyer la lecture vers des enceintes AirPlay 2
+
+La sortie AirPlay 2 envoie la lecture d’Audio Station vers une ou plusieurs enceintes du réseau, comme des HomePod. Elle utilise une instance d’OwnTone réservée à la station. MPD lui transmet le son des radios, des podcasts et des bibliothèques. L’API d’OwnTone écoute en local sur le Pi. [OwnTone et AirPlay](https://owntone.github.io/owntone-server/audio-outputs/airplay/).
+
+Sur le Pi, installez les outils et bibliothèques nécessaires, puis compilez OwnTone depuis votre compte ordinaire. Le script récupère une version précise et configure son serveur HTTP pour le Pi.
+
+```sh
+sudo apt install build-essential ca-certificates curl pkg-config python3 xz-utils \
+  libconfuse-dev libunistring-dev libsqlite3-dev libavcodec-dev libavformat-dev \
+  libavfilter-dev libavutil-dev libswscale-dev libasound2-dev libxml2-dev \
+  libgcrypt20-dev libavahi-client-dev zlib1g-dev libevent-dev libplist-dev \
+  libsodium-dev libjson-c-dev libcurl4-openssl-dev libprotobuf-c-dev uuid-dev libmount-dev
+bash /opt/audio-station/build-owntone.sh "$HOME/audio-station-owntone"
+sudo install -D -m 0755 "$HOME/audio-station-owntone/sbin/owntone" \
+  /usr/local/libexec/audio-station/owntone/sbin/owntone
+sudo install -D -m 0644 "$HOME/audio-station-owntone/lib/owntone/owntone-sqlext.so" \
+  /usr/local/libexec/audio-station/owntone/lib/owntone/owntone-sqlext.so
+sudo systemctl restart audio-station
+```
+
+En mode Desktop, redémarrez avec `systemctl --user restart audio-station-desktop`. Dans **Réglages → Sortie audio → Enceintes AirPlay 2**, cliquez sur **Détecter les enceintes**, cochez les destinations et cliquez sur **Utiliser les enceintes choisies**. Pour un premier essai, cochez un seul HomePod et lancez une radio. Le volume dans Audio Station règle le niveau du flux envoyé.
+
+**Revenir à la sortie du Pi** rend le son aux enceintes câblées. Au redémarrage d’Audio Station, le lecteur reprend la sortie du Pi. Si OwnTone s’arrête pendant l’écoute, la station met le lecteur en pause.
+
 ## Bibliothèque locale et file d’attente
 
 Dans **Bibliothèques**, déposez des fichiers audio sur la zone d’import ou cliquez pour les sélectionner. La station les conserve dans `/srv/audio-station/music/audio-station-imports` et les indexe dans **Fichiers déposés sur le Pi**. La limite est de 512 Mio par fichier. Un fichier portant le même nom est refusé pour préserver le morceau enregistré.

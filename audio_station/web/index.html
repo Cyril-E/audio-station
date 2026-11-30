@@ -90,6 +90,7 @@
               <p id="now-album" class="now-album"></p>
               <h2 id="now-title">Rien en lecture</h2>
               <p id="now-artist">Choisissez une source.</p>
+              <a href="#settings" class="text-button" id="now-airplay-output" hidden><span data-icon="airplay"></span><span></span></a>
               <button type="button" class="text-button" data-external-close hidden id="close-player">Fermer le navigateur <span data-icon="close"></span></button>
               <button type="button" class="text-button" data-dialog="bluetooth" aria-haspopup="dialog" hidden id="manage-bluetooth">Gérer le Bluetooth <span data-icon="arrow"></span></button>
               <button type="button" class="text-button" data-dialog="ytcast" aria-haspopup="dialog" hidden id="manage-ytcast">Gérer YouTube Cast <span data-icon="arrow"></span></button>
@@ -307,6 +308,16 @@
           <div class="settings-actions">
             <button class="button primary" id="apply-output" type="submit" disabled>Utiliser cette sortie</button>
             <button class="button secondary" id="refresh-outputs" type="button"><span data-icon="refresh"></span>Redétecter</button>
+          </div>
+        </form>
+        <form class="airplay-output fields" id="airplay-output-form" hidden>
+          <h3>Enceintes AirPlay 2</h3>
+          <p class="settings-hint" id="airplay-output-status" role="status"></p>
+          <div id="airplay-output-choices" class="airplay-output-choices" role="group" aria-label="Enceintes AirPlay 2"></div>
+          <div class="settings-actions">
+            <button class="button secondary" type="button" id="discover-airplay-output">Détecter les enceintes</button>
+            <button class="button primary" type="submit" id="apply-airplay-output" disabled>Utiliser les enceintes choisies</button>
+            <button class="button secondary" type="button" id="clear-airplay-output" hidden>Revenir à la sortie du Pi</button>
           </div>
         </form>
       </section>

@@ -162,6 +162,10 @@ let dlnaBrowse = { source: "", trail: [{ id: "0", name: "Bibliothèque" }], rows
 let session = null;
 let checkingSession = false;
 let outputInfo = null;
+let airplayOutputDraft = null;
+let airplayOutputSignature = "";
+let airplayOutputBusy = false;
+let airplayOutputError = "";
 let outputBusy = false;
 let releaseInfo = null;
 let updateBusy = false;
@@ -252,6 +256,8 @@ function applySession(result) {
     $("#mini-player").hidden = true;
     settingsDirty = false;
     outputInfo = releaseInfo = null;
+    airplayOutputDraft = null;
+    airplayOutputError = "";
     updateRequest++;
     updateBusy = false;
     lastUpdateCheck = -Infinity;
@@ -338,7 +344,8 @@ async function logout() {
 function renderOutputs() {
   const select = $("#audio-output");
   select.disabled = !outputInfo?.available || !outputInfo.outputs.length || outputBusy;
-  $("#apply-output").disabled = select.disabled || !select.value || select.value === outputInfo.current;
+  $("#apply-output").disabled = select.disabled || !select.value ||
+    (select.value === outputInfo.current && !state?.airplayOutput?.selected.length);
   $("#refresh-outputs").disabled = outputBusy;
 }
 
@@ -372,6 +379,57 @@ async function detectOutputs(device) {
     outputBusy = false;
     renderOutputs();
   }
+}
+
+function renderAirplayOutput() {
+  const form = $("#airplay-output-form");
+  const output = state?.airplayOutput;
+  form.hidden = !output;
+  if (!output) return;
+  const selected = new Set(output.selected);
+  const desired = airplayOutputDraft ?? selected;
+  const locked = isRemoteSource(state.source) || !state.mpdAvailable;
+  const choices = output.outputs;
+  const signature = JSON.stringify([choices, [...desired], airplayOutputBusy, locked]);
+  if (signature !== airplayOutputSignature) {
+    airplayOutputSignature = signature;
+    const focused = document.activeElement?.dataset.airplaySpeaker;
+    $("#airplay-output-choices").innerHTML = choices.map((speaker) =>
+      `<label class="check-row">
+        <input type="checkbox" value="${escape(speaker.id)}" data-airplay-speaker="${escape(speaker.id)}"
+          ${desired.has(speaker.id) ? "checked" : ""} ${airplayOutputBusy || locked ? "disabled" : ""}>
+        <span><strong>${escape(speaker.name)}</strong>
+          ${speaker.needsPin || speaker.hasPassword ? "<small>Enceinte protégée</small>" : ""}
+        </span>
+      </label>`).join("");
+    if (focused) $$("[data-airplay-speaker]").find((input) => input.value === focused)?.focus({ preventScroll: true });
+  }
+  const status = airplayOutputError || output.error || (output.available
+    ? output.starting ? "Recherche des enceintes sur le réseau…"
+      : locked ? "La sortie AirPlay 2 est disponible pour le lecteur Audio Station."
+      : output.ready ? choices.length ? "Choisissez une ou plusieurs enceintes." : "Aucune enceinte AirPlay 2 détectée."
+        : "Lancez la recherche des enceintes sur le réseau."
+    : "Installez OwnTone sur le Pi pour utiliser une sortie AirPlay 2.");
+  text("#airplay-output-status", status);
+  $("#discover-airplay-output").hidden = !output.available;
+  $("#discover-airplay-output").disabled = airplayOutputBusy || output.starting;
+  $("#apply-airplay-output").hidden = !output.ready || !choices.length;
+  $("#apply-airplay-output").disabled = airplayOutputBusy || locked || !desired.size ||
+    (desired.size === selected.size && [...desired].every((id) => selected.has(id)));
+  $("#clear-airplay-output").hidden = !selected.size;
+  $("#clear-airplay-output").disabled = airplayOutputBusy || locked;
+}
+
+async function changeAirplayOutput(action, ids) {
+  airplayOutputBusy = true;
+  airplayOutputError = "";
+  renderAirplayOutput();
+  const changed = await change("/api/airplay-output", { action, ids }, "", (error) => {
+    airplayOutputError = error.message;
+  });
+  if (changed && action === "select") airplayOutputDraft = null;
+  airplayOutputBusy = false;
+  renderAirplayOutput();
 }
 
 function updateInProgress() {
@@ -487,6 +545,9 @@ function renderPlayer() {
   text("#now-status", remote?.status || { playing: source === "radio" ? "En direct" : "En lecture", paused: "En pause", idle: "" }[playback]);
   text("#now-album", current?.album || "");
   text("#now-title", remote?.title || current?.liveTitle || current?.title || "Rien en lecture");
+  const speakers = state.airplayOutput?.outputs.filter((speaker) => state.airplayOutput.selected.includes(speaker.id)) || [];
+  $("#now-airplay-output").hidden = locked || !state.airplayOutput?.selected.length;
+  text("#now-airplay-output > span:last-child", speakers.map((speaker) => speaker.name).join(", ") || "Sortie AirPlay 2");
   text("#now-artist", remote ? `Pilotez la lecture et le volume depuis ${remote.device}.` :
     current?.liveTitle ? current.title : current ? current.artist || "" : "Choisissez une source audio.");
   $("#close-player").hidden = source !== "web";
@@ -753,7 +814,9 @@ function render() {
     : `Sur le même réseau, ouvrez le Centre de contrôle de votre iPhone, touchez l’icône AirPlay de la lecture et sélectionnez « ${airplayAdvertisedName} ».`);
   text("#scan-label", state.indexing ? "Indexation…" : "Indexer la bibliothèque");
   $$('[data-command="update"]').forEach((button) => { button.disabled = state.indexing || !state.mpdAvailable; });
-  text("#setting-output", state.device);
+  const speakerNames = state.airplayOutput?.outputs.filter((speaker) =>
+    state.airplayOutput.selected.includes(speaker.id)).map((speaker) => speaker.name);
+  text("#setting-output", state.airplayOutput?.selected.length ? speakerNames.join(", ") || "AirPlay 2" : state.device);
   text("#setting-music", state.musicDirectory);
   text("#setting-engine", state.mpdAvailable ? "Disponible" : "Indisponible");
   if (!settingsDirty) {
@@ -774,6 +837,8 @@ function render() {
   renderQueue();
   renderBluetooth();
   renderYtcast();
+  renderAirplayOutput();
+  renderOutputs();
   renderDlnaFolderActions();
   renderLocalUpload();
   if (activePage === "radios") renderRadioControls();
@@ -2096,6 +2161,16 @@ $("#audio-output").addEventListener("change", renderOutputs);
 $("#outputs-form").addEventListener("submit", (event) => {
   event.preventDefault();
   detectOutputs($("#audio-output").value);
+});
+$("#discover-airplay-output").addEventListener("click", () => changeAirplayOutput("discover"));
+$("#clear-airplay-output").addEventListener("click", () => changeAirplayOutput("select", []));
+$("#airplay-output-choices").addEventListener("change", () => {
+  airplayOutputDraft = new Set($$("[data-airplay-speaker]:checked").map((input) => input.value));
+  renderAirplayOutput();
+});
+$("#airplay-output-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (airplayOutputDraft?.size) changeAirplayOutput("select", [...airplayOutputDraft]);
 });
 $("#check-update").addEventListener("click", () => inspectUpdate());
 $("#install-update").addEventListener("click", () => inspectUpdate(true));
