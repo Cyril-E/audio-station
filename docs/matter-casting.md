@@ -19,7 +19,7 @@ git clone --depth 1 --branch v1.5.1.0 https://github.com/project-chip/connectedh
 cd connectedhomeip
 python3 scripts/checkout_submodules.py --shallow --platform linux
 source scripts/activate.sh
-bash /opt/audio-station/build-matter-casting.sh "$PWD" "$PWD/matter-casting"
+MATTER_BUILD_JOBS=1 bash /opt/audio-station/build-matter-casting.sh "$PWD" "$PWD/matter-casting"
 sudo install -D -m 0755 "$PWD/matter-casting" /usr/local/libexec/audio-station/matter-casting
 sudo systemctl restart audio-station
 ```
