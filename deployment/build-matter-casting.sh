@@ -58,7 +58,7 @@ PY
 cd -- "$example"
 gn_args=(
     chip_casting_simplified=true chip_build_libshell=false
-    chip_enable_ble=false chip_enable_openthread=false chip_enable_wifi=false
+    chip_config_network_layer_ble=false chip_enable_ble=false chip_enable_openthread=false chip_enable_wifi=false
     matter_enable_tracing_support=false matter_log_json_payload_hex=false matter_log_json_payload_decode_full=false
     is_debug=false symbol_level=0
 )
