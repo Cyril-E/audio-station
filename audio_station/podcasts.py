@@ -58,7 +58,10 @@ def _connect(parsed, headers):
             raise PodcastError("Les flux locaux et privés sont exclus.")
     last_error = None
     for family, kind, protocol, _, address in addresses[:4]:
-        connection = http.client.HTTPConnection(host, port, timeout=8)
+        if secure:
+            connection = http.client.HTTPSConnection(host, port, timeout=8, context=TLS)
+        else:
+            connection = http.client.HTTPConnection(host, port, timeout=8)
         sock = socket.socket(family, kind, protocol)
         sock.settimeout(5)
         try:

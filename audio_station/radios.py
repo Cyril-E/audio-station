@@ -1,7 +1,7 @@
 """Internet radio directory, favorites, and validated live streams."""
 
 from collections import OrderedDict
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from functools import lru_cache
 import hashlib
 import http.client
@@ -11,28 +11,43 @@ from pathlib import Path
 import re
 import threading
 import time
-from urllib.parse import urlencode
+import unicodedata
+from urllib.parse import urlencode, urljoin, urlsplit
 
 from . import podcasts
 from .station import read_json, save_json
 
 
 DIRECTORY_MIRRORS = ("https://all.api.radio-browser.info", "https://de1.api.radio-browser.info")
-DIRECTORY_LIMIT = 60
-RESULT_LIMIT = 30
-MAX_DIRECTORY_BYTES = 512 * 1024
+DIRECTORY_LIMIT = 200
+RESULT_LIMIT = 240
+MAX_DIRECTORY_BYTES = 1024 * 1024
 MAX_FAVORITES = 200
 CACHE_SECONDS = 300
 STATION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 CUSTOM_ID = re.compile(r"custom-[0-9a-f]{32}")
+PRESET_ID = re.compile(r"fr-[a-z0-9-]{1,64}")
 COUNTRY_CODE = re.compile(r"[A-Z]{2}")
 SUPPORTED_CODECS = {"MP3", "AAC", "AAC+", "AAC-LC", "HE-AAC", "OGG", "VORBIS", "OPUS", "FLAC", "WAV"}
 AUDIO_TYPES = {
     "application/octet-stream", "application/ogg", "audio/aac", "audio/aacp", "audio/aac-adts", "audio/flac",
     "audio/mp3", "audio/mpeg", "audio/mpeg3", "audio/ogg", "audio/opus", "audio/vorbis", "audio/wav",
-    "audio/wave", "audio/vnd.wave", "audio/x-aac", "audio/x-flac", "audio/x-mpeg", "audio/x-ogg", "audio/x-wav",
+    "audio/wave", "audio/vnd.wave", "audio/x-aac", "audio/x-aacp", "audio/x-flac", "audio/x-mp3", "audio/x-mpeg",
+    "audio/x-ogg", "audio/x-wav",
 }
-PROBE_BYTES = 16 * 1024
+PLAYLIST_TYPES = {"application/mpegurl", "application/x-mpegurl", "application/pls+xml", "audio/mpegurl",
+                  "audio/x-mpegurl", "audio/x-scpls"}
+PROBE_BYTES = 32 * 1024
+MAX_STREAMS = 3
+MP3_RATES = (44100, 48000, 32000)
+MP3_BITRATES = {
+    (True, 3): (32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448),
+    (True, 2): (32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384),
+    (True, 1): (32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320),
+    (False, 3): (32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256),
+    (False, 2): (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),
+    (False, 1): (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),
+}
 
 
 class RadioError(ValueError):
@@ -66,6 +81,48 @@ def _label(value, length):
     return " ".join("".join(char for char in value if char.isprintable() or char.isspace()).split())[:length]
 
 
+def _name_key(name):
+    plain = unicodedata.normalize("NFKD", name.casefold()).encode("ascii", "ignore").decode("ascii")
+    key = " ".join(re.findall(r"[a-z0-9]+", plain))
+    return re.sub(r"(?: (?:hd|hq|mp3|aac|\d+ ?kbps))+$", "", key)
+
+
+def _stream_options(*urls):
+    valid = {}
+    for url in urls:
+        try:
+            valid.setdefault(_stream_url(url), None)
+        except RadioError:
+            continue
+    return list(valid)[:MAX_STREAMS]
+
+
+@lru_cache(maxsize=1)
+def _french_presets():
+    rows = json.loads(Path(__file__).with_name("radios_fr.json").read_text(encoding="utf-8"))
+    stations, aliases = {}, {}
+    for slug, name, codec, sources, names in rows:
+        urls = _stream_options(*sources)
+        if not urls:
+            continue
+        identifier = f"fr-{slug}"
+        stations[identifier] = {"id": identifier, "name": name, "country": "France", "countryCode": "FR",
+                                "codec": codec, "bitrate": 0, "url": urls[0], "alternates": urls[1:]}
+        for alias in (name, *names):
+            aliases.setdefault(_name_key(alias), identifier)
+    return stations, aliases
+
+
+def _curated(station):
+    presets, aliases = _french_presets()
+    identifier = station["id"]
+    if identifier in presets:
+        return presets[identifier]
+    if STATION_ID.fullmatch(identifier) and station["countryCode"] == "FR":
+        return presets.get(aliases.get(_name_key(station["name"])))
+    return None
+
+
 def _directory_station(data):
     if not isinstance(data, dict):
         return None
@@ -75,21 +132,22 @@ def _directory_station(data):
     if (not isinstance(identifier, str) or not STATION_ID.fullmatch(identifier) or not name
             or data.get("hls") not in (None, 0, "0", "false") or (codec and codec not in SUPPORTED_CODECS)):
         return None
-    try:
-        url = _stream_url(data.get("url_resolved") or data.get("url"))
-    except RadioError:
+    urls = _stream_options(data.get("url_resolved"), data.get("url"))
+    if not urls:
         return None
     country_code = _label(data.get("countrycode"), 2).upper()
     bitrate = data.get("bitrate")
     return {"id": identifier, "name": name, "country": _label(data.get("country"), 80),
             "countryCode": country_code if COUNTRY_CODE.fullmatch(country_code) else "",
-            "codec": codec, "bitrate": bitrate if type(bitrate) is int and 0 < bitrate <= 4_000 else 0, "url": url}
+            "codec": codec, "bitrate": bitrate if type(bitrate) is int and 0 < bitrate <= 4_000 else 0,
+            "url": urls[0], "alternates": urls[1:]}
 
 
 def _catalog(path, parameters):
+    query = f"?{urlencode(parameters)}" if parameters else ""
     for mirror in DIRECTORY_MIRRORS:
         try:
-            with podcasts.open_public(f"{mirror}{path}?{urlencode(parameters)}") as (_, response):
+            with podcasts.open_public(f"{mirror}{path}{query}") as (_, response):
                 if response.status != 200:
                     continue
                 body = response.read(MAX_DIRECTORY_BYTES + 1)
@@ -110,10 +168,19 @@ def _search_catalog(query, country, _period):
     if country:
         parameters["countrycode"] = country
     found = {}
+    known_urls = set()
     for item in _catalog("/json/stations/search", parameters):
-        if station := _directory_station(item):
-            found.setdefault(station["id"], station)
-    return tuple(found.values())[:RESULT_LIMIT]
+        station = _directory_station(item)
+        if station is None:
+            continue
+        key = (station["countryCode"], _name_key(station["name"]))
+        if previous := found.get(key):
+            previous["alternates"] = _stream_options(previous["url"], *previous["alternates"],
+                                                      station["url"], *station["alternates"])[1:]
+        elif station["url"] not in known_urls:
+            found[key] = station
+            known_urls.add(station["url"])
+    return tuple(found.values())
 
 
 def _public(station):
@@ -124,7 +191,13 @@ class Radios:
     def __init__(self, state_dir):
         self._path = Path(state_dir) / "radios.json" if state_dir is not None else None
         self._lock = threading.RLock()
-        self._saved = read_json(self._path) if self._path else {}
+        self._saved = {}
+        self._saved_aliases = {}
+        for identifier, station in (read_json(self._path) if self._path else {}).items():
+            current = _curated(station) or station
+            self._saved.setdefault(current["id"], current)
+            if identifier != current["id"]:
+                self._saved_aliases[identifier] = current["id"]
         self._recent = OrderedDict()
 
     def _remember(self, stations):
@@ -134,7 +207,7 @@ class Radios:
                 identifier = station["id"]
                 self._recent[identifier] = (timestamp, station)
                 self._recent.move_to_end(identifier)
-            while len(self._recent) > 240:
+            while len(self._recent) > RESULT_LIMIT:
                 self._recent.popitem(last=False)
 
     def search(self, query, country):
@@ -142,25 +215,47 @@ class Radios:
             raise RadioError("La recherche est limitée à 120 caractères.")
         if not isinstance(country, str) or (country and not COUNTRY_CODE.fullmatch(country.upper())):
             raise RadioError("Choisissez un pays valide.")
-        stations = _search_catalog(query.strip(), country.upper(), int(time.time() // CACHE_SECONDS))
+        country = country.upper()
+        query = query.strip()
+        presets, aliases = _french_presets()
+        query_key = _name_key(query)
+        matching = {identifier for alias, identifier in aliases.items() if query_key in alias}
+        found = {identifier: preset for identifier, preset in presets.items() if identifier in matching
+                 and (country == "FR" or (not country and query))}
+        try:
+            for station in _search_catalog(query, country, int(time.time() // CACHE_SECONDS)):
+                current = _curated(station) or station
+                found.setdefault(current["id"], current)
+        except RadioError:
+            if not found:
+                raise
+        stations = list(found.values())[:RESULT_LIMIT]
         self._remember(stations)
         return [_public(station) for station in stations]
 
     def _resolve(self, identifier):
-        if not isinstance(identifier, str) or not (STATION_ID.fullmatch(identifier) or CUSTOM_ID.fullmatch(identifier)):
+        if not isinstance(identifier, str) or not (
+                STATION_ID.fullmatch(identifier) or CUSTOM_ID.fullmatch(identifier) or PRESET_ID.fullmatch(identifier)):
             raise RadioError("Identifiant de radio invalide.")
+        identifier = self._saved_aliases.get(identifier, identifier)
+        if preset := _french_presets()[0].get(identifier):
+            return preset
         with self._lock:
             recent = self._recent.get(identifier)
             if recent and time.monotonic() - recent[0] <= CACHE_SECONDS:
                 return recent[1]
             if saved := self._saved.get(identifier):
                 return saved
-        if STATION_ID.fullmatch(identifier):
-            for item in _catalog("/json/stations/byuuid", {"uuids": identifier}):
-                if (station := _directory_station(item)) and station["id"] == identifier:
-                    self._remember([station])
-                    return station
+        if STATION_ID.fullmatch(identifier) and (fresh := self._refresh_station(identifier)):
+            return _curated(fresh) or fresh
         raise RadioError("Cette radio n’est plus disponible.", 404)
+
+    def _refresh_station(self, identifier):
+        for item in _catalog(f"/json/stations/byuuid/{identifier}", {"limit": 1}):
+            if (station := _directory_station(item)) and station["id"] == identifier:
+                self._remember([station])
+                return station
+        return None
 
     def favorites(self):
         with self._lock:
@@ -180,11 +275,13 @@ class Radios:
         identifier = data.get("id")
         if action == "add":
             station = self._resolve(identifier)
+            identifier = station["id"]
         elif action == "custom":
             station = self._custom(data)
             identifier = station["id"]
         elif action == "remove" and isinstance(identifier, str):
             station = None
+            identifier = self._saved_aliases.get(identifier, identifier)
         else:
             raise RadioError("Commande radio inconnue.")
         with self._lock:
@@ -201,64 +298,156 @@ class Radios:
                 self._saved = updated
             return self.favorites()
 
-    def entry(self, identifier):
+    def entry(self, identifier, *, verify=False):
         station = self._resolve(identifier)
-        return {"key": hashlib.sha256(f"radio:{identifier}".encode()).hexdigest()[:32],
-                "title": station["name"], "media": _stream_url(station["url"]), "artist": station["country"],
-                "album": "", "source": "radio", "duration": 0}
+        urls = _stream_options(station["url"], *station.get("alternates", ()))
+        if not urls:
+            raise RadioError("Cette radio n’a pas de flux disponible.", 502)
+        chosen = urls[0]
+        if verify:
+            try:
+                with open_first(urls) as (chosen, _):
+                    pass
+            except RadioError as error:
+                if not STATION_ID.fullmatch(station["id"]):
+                    raise
+                try:
+                    fresh = self._refresh_station(station["id"])
+                except RadioError:
+                    raise error from None
+                if not fresh:
+                    raise
+                refreshed = _stream_options(fresh["url"], *fresh.get("alternates", ()))
+                remaining = [url for url in refreshed if url not in urls]
+                if not remaining:
+                    raise
+                with open_first(remaining) as (chosen, _):
+                    urls = refreshed
+        return {"key": hashlib.sha256(f"radio:{station['id']}".encode()).hexdigest()[:32],
+                "title": station["name"], "media": chosen, "alternates": [url for url in urls if url != chosen],
+                "artist": station["country"], "album": "", "source": "radio", "duration": 0}
 
 
-def _audio_format(data):
+def _container_format(data):
     if data.startswith(b"OggS"):
         return "audio/ogg"
     if data.startswith(b"fLaC"):
         return "audio/flac"
     if data.startswith(b"RIFF") and data[8:12] == b"WAVE":
         return "audio/wav"
-    if len(data) >= 3 and data[0] == 0xff and data[1] & 0xe0 == 0xe0:
-        if data[1] & 0xf6 == 0xf0:
-            return "audio/aac"
-        if data[1] & 0x18 != 0x08 and data[1] & 0x06 and data[2] & 0x0c != 0x0c:
-            return "audio/mpeg"
     return None
+
+
+def _audio_frame(data, offset):
+    if offset + 7 > len(data) or data[offset] != 0xff or data[offset + 1] & 0xe0 != 0xe0:
+        return None
+    flags, rate_bits, fourth, fifth, sixth = data[offset + 1:offset + 6]
+    if flags & 0xf6 == 0xf0:
+        rate = (rate_bits >> 2) & 0xf
+        length = ((fourth & 3) << 11) | (fifth << 3) | (sixth >> 5)
+        if rate < 13 and length > (7 if flags & 1 else 9):
+            return ("audio/aac", rate), length
+        return None
+    version, layer = (flags >> 3) & 3, (flags >> 1) & 3
+    bitrate, rate = rate_bits >> 4, (rate_bits >> 2) & 3
+    if version == 1 or not layer or bitrate in (0, 15) or rate == 3:
+        return None
+    sample_rate = MP3_RATES[rate] // {0: 4, 2: 2, 3: 1}[version]
+    kbps = MP3_BITRATES[(version == 3, layer)][bitrate - 1]
+    padding = (rate_bits >> 1) & 1
+    if layer == 3:
+        length = 4 * (12000 * kbps // sample_rate + padding)
+    else:
+        factor = 72000 if layer == 1 and version != 3 else 144000
+        length = factor * kbps // sample_rate + padding
+    return ("audio/mpeg", version, layer, rate), length
 
 
 def _probe(response):
     prefix = bytearray()
     deadline = time.monotonic() + 5
-    minimum = 12
-    while len(prefix) < minimum and time.monotonic() < deadline:
+    while len(prefix) < PROBE_BYTES and time.monotonic() < deadline:
         block = response.read1(min(4096, PROBE_BYTES - len(prefix)))
         if not block:
             break
         prefix.extend(block)
-        if len(prefix) >= 10 and prefix.startswith(b"ID3"):
+        if len(prefix) < 12:
+            continue
+        start = 0
+        if prefix.startswith(b"ID3"):
             if any(part & 0x80 for part in prefix[6:10]):
                 break
             size = (prefix[6] << 21) | (prefix[7] << 14) | (prefix[8] << 7) | prefix[9]
             start = 10 + size + (10 if prefix[5] & 0x10 else 0)
-            minimum = start + 12
-            if minimum > PROBE_BYTES:
+            if start + 12 > PROBE_BYTES:
                 break
-            if len(prefix) >= minimum and (mime := _audio_format(prefix[start:])):
-                return mime, bytes(prefix)
-        elif len(prefix) >= 12 and (mime := _audio_format(prefix)):
+            if len(prefix) < start + 12:
+                continue
+        if mime := _container_format(prefix[start:start + 12]):
             return mime, bytes(prefix)
+        # Icecast can attach a listener in the middle of a frame. Verify the next
+        # header at the calculated distance before passing audio to MPD.
+        for offset in range(start, len(prefix) - 6):
+            frame = _audio_frame(prefix, offset)
+            if frame and (following := _audio_frame(prefix, offset + frame[1])) and frame[0] == following[0]:
+                return frame[0][0], bytes(prefix if offset == start else prefix[offset:])
     raise RadioError("Le lien ne fournit pas un flux audio direct pris en charge.", 415)
 
 
+def _playlist_urls(response, base):
+    maximum = 16 * 1024
+    body = response.read(maximum + 1)
+    if len(body) > maximum:
+        raise RadioError("La liste de flux de cette radio est trop volumineuse.", 415)
+    urls = []
+    for line in body.decode("utf-8-sig", errors="replace").splitlines():
+        line = line.strip()
+        if line.upper().startswith("#EXT-X-"):
+            raise RadioError("Cette radio utilise un flux HLS.", 415)
+        entry = re.fullmatch(r"File\d+\s*=\s*(.+)", line, re.IGNORECASE)
+        if entry or line.lower().startswith(("http://", "https://", "/", "./", "../")):
+            try:
+                urls.append(urljoin(base, entry[1] if entry else line))
+            except ValueError:
+                continue
+    urls = _stream_options(*urls)
+    if not urls:
+        raise RadioError("La liste ne contient aucun flux radio direct.", 415)
+    return urls
+
+
 @contextmanager
-def open_live(url):
+def open_live(url, *, allow_playlist=True):
     """Check the live stream before forwarding any data to the local decoder."""
     try:
-        with podcasts.open_public(_stream_url(url)) as (_, response):
+        with podcasts.open_public(_stream_url(url)) as (resolved, response):
             mime = (response.getheader("Content-Type") or "").partition(";")[0].strip().lower()
             encoding = (response.getheader("Content-Encoding") or "identity").strip().lower()
             if response.status != 200:
                 raise RadioError("La radio n’a pas ouvert son flux audio.", 502)
+            if allow_playlist and encoding == "identity" and (
+                    mime in PLAYLIST_TYPES or urlsplit(resolved).path.lower().endswith((".m3u", ".pls"))):
+                with open_first(_playlist_urls(response, resolved), allow_playlist=False) as (_, stream):
+                    yield stream
+                return
             if (mime and mime not in AUDIO_TYPES) or encoding != "identity":
                 raise RadioError("Le lien ne fournit pas un flux audio direct pris en charge.", 415)
             content_type, prefix = _probe(response)
             yield content_type, response, prefix
     except (podcasts.PodcastError, OSError, http.client.HTTPException) as error:
         raise RadioError("Impossible de recevoir le flux de cette radio.", 502) from error
+
+
+@contextmanager
+def open_first(urls, *, allow_playlist=True):
+    last_error = None
+    with ExitStack() as stack:
+        for url in urls[:MAX_STREAMS]:
+            try:
+                stream = stack.enter_context(open_live(url, allow_playlist=allow_playlist))
+            except RadioError as error:
+                last_error = error
+            else:
+                yield url, stream
+                return
+    raise last_error or RadioError("Cette radio n’a pas de flux disponible.", 502)

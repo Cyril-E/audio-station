@@ -48,6 +48,8 @@ Pour écouter avec AirPlay depuis un iPhone, ouvrez le Centre de contrôle, touc
 
 Les paquets standard fournissent AirPlay classique. AirPlay 2 nécessite une compilation appropriée de Shairport Sync et le service NQPTP. Vous pouvez choisir ce binaire via `AUDIO_STATION_SHAIRPORT` dans `/etc/audio-station.env`. [Installation AirPlay 2 et NQPTP](https://github.com/mikebrady/shairport-sync/blob/master/BUILD.md).
 
+Avec un récepteur AirPlay 2 et NQPTP actifs, l’iPhone peut sélectionner la station avec d’autres enceintes AirPlay 2 sur le même réseau. Shairport Sync synchronise alors la lecture du son reçu. Pour valider une installation, sélectionnez le Pi et une deuxième enceinte depuis le centre de contrôle, puis vérifiez les deux pièces pendant la lecture, la pause et la reprise. Ce mode s’applique au son diffusé depuis l’appareil Apple. [Multiroom dans Shairport Sync](https://github.com/mikebrady/shairport-sync/blob/master/AIRPLAY2.md#what-works), [Sélection de plusieurs enceintes depuis l’iPhone](https://support.apple.com/fr-fr/105068).
+
 ## Bibliothèque locale et file d’attente
 
 Dans **Bibliothèques**, déposez des fichiers audio sur la zone d’import ou cliquez pour les sélectionner. La station les conserve dans `/srv/audio-station/music/audio-station-imports` et les indexe dans **Fichiers déposés sur le Pi**. La limite est de 512 Mio par fichier. Un fichier portant le même nom est refusé pour préserver le morceau enregistré.
@@ -92,9 +94,9 @@ Pendant la lecture ou la pause, le mini-lecteur de la barre latérale affiche le
 
 ## Radios Internet
 
-Dans **Radios**, cherchez une station par nom ou choisissez un pays pour parcourir les stations populaires. **Écouter** lance le direct sur le Pi. Ajoutez les stations que vous écoutez régulièrement aux **Favoris**.
+Dans **Radios**, choisissez **France** pour retrouver d’abord les antennes nationales, régionales et thématiques dont les flux ont été vérifiés. **Afficher plus de radios** ouvre la suite des résultats de l’annuaire. Vous pouvez aussi chercher une station par nom ou choisir un autre pays. **Écouter** lance le direct sur le Pi. Les stations que vous ajoutez aux **Favoris** restent accessibles depuis le haut de la page.
 
-Pour une station absente du catalogue, utilisez **Ajouter une radio par URL**, donnez-lui un nom et saisissez une adresse publique qui mène directement à son flux audio HTTP ou HTTPS, par exemple un flux MP3, AAC ou Ogg. Les stations ajoutées par URL apparaissent dans les favoris du Pi. [Annuaire Radio Browser](https://www.radio-browser.info/).
+Pour une station absente du catalogue, utilisez **Ajouter une radio par URL**. Donnez-lui un nom et saisissez l’adresse publique d’un flux MP3, AAC ou Ogg, ou d’une liste M3U ou PLS qui mène à un flux direct. Quand plusieurs adresses sont disponibles pour une station, Audio Station essaie une autre adresse si la première échoue. [Annuaire Radio Browser](https://www.radio-browser.info/).
 
 ## Favoris de podcasts
 

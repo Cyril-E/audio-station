@@ -140,6 +140,8 @@ let podcastUpdating = false;
 let podcastFavoritesSignature = "";
 let radioFavorites = [];
 let radioResults = [];
+const radioPageSize = 30;
+let radioVisible = radioPageSize;
 let radioSearchRequest = 0;
 let radioFavoritesRequest = 0;
 let radioPlayRequest = 0;
@@ -1307,7 +1309,8 @@ function renderRadios() {
     </div>`;
   };
   $("#radio-favorite-list").innerHTML = radioFavorites.map(row).join("");
-  $("#radio-results").innerHTML = radioResults.map(row).join("");
+  $("#radio-results").innerHTML = radioResults.slice(0, radioVisible).map(row).join("");
+  $("#radio-more").hidden = radioVisible >= radioResults.length;
   renderRadioControls();
   if (focusId && focusList) {
     const next = [...focusList.querySelectorAll("[data-radio-favorite]")].find((button) => button.dataset.radioFavorite === focusId);
@@ -1320,6 +1323,7 @@ function resetRadios() {
   radioFavoritesRequest++;
   radioPlayRequest++;
   radioFavorites = radioResults = [];
+  radioVisible = radioPageSize;
   radioLoaded = radioLoading = radioSaving = radioPlaying = false;
   $("#radio-search").reset();
   $("#radio-custom").reset();
@@ -1349,6 +1353,7 @@ async function searchRadios() {
   const request = ++radioSearchRequest;
   radioLoading = true;
   radioResults = [];
+  radioVisible = radioPageSize;
   $("#radio-results").setAttribute("aria-busy", "true");
   renderRadios();
   displayError("#radio-search-status", "Recherche des radios…");
@@ -1358,7 +1363,8 @@ async function searchRadios() {
     if (request !== radioSearchRequest || !canUseStation()) return;
     radioResults = results;
     radioLoaded = true;
-    displayError("#radio-search-status", results.length ? "" : "Aucune radio trouvée.");
+    displayError("#radio-search-status", results.length === 1 ? "1 radio trouvée." :
+      results.length ? `${results.length} radios trouvées.` : "Aucune radio trouvée.");
     renderRadios();
   } catch (error) {
     if (request === radioSearchRequest && canUseStation()) displayError("#radio-search-status", error.message);
@@ -2030,6 +2036,12 @@ $("#radio-search").addEventListener("submit", (event) => {
   searchRadios();
 });
 $("#radio-search [name=country]").addEventListener("change", searchRadios);
+$("#radio-more").addEventListener("click", () => {
+  const firstAdded = radioVisible;
+  radioVisible += radioPageSize;
+  renderRadios();
+  $$("#radio-results [data-radio-favorite]")[firstAdded]?.focus({ preventScroll: true });
+});
 $("#radio-custom").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;

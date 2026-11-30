@@ -184,7 +184,7 @@ class Request(BaseHTTPRequestHandler):
             self._json({"error": "Fichier audio introuvable."}, 404)
             return
         if entry.get("source") == "radio":
-            self._live_radio(entry["media"])
+            self._live_radio(entry["media"], entry.get("alternates", ()))
             return
         byte_range = self.headers.get("Range")
         if byte_range and not RANGE.fullmatch(byte_range):
@@ -211,9 +211,9 @@ class Request(BaseHTTPRequestHandler):
                 except (OSError, http.client.HTTPException):
                     self.close_connection = True
 
-    def _live_radio(self, url):
+    def _live_radio(self, url, alternates):
         self.close_connection = True
-        with radios.open_live(url) as (content_type, audio, first_bytes):
+        with radios.open_first((url, *alternates)) as (_, (content_type, audio, first_bytes)):
             self._headers(200, content_type)
             if self.command != "HEAD":
                 with contextlib.suppress(OSError, http.client.HTTPException):
@@ -559,10 +559,7 @@ class Request(BaseHTTPRequestHandler):
             self._json(self.server.radios.action(data))
             return
         elif self.path == "/api/radios/play":
-            entry = self.server.radios.entry(data.get("id"))
-            if not self.server.demo:
-                with radios.open_live(entry["media"]):
-                    pass
+            entry = self.server.radios.entry(data.get("id"), verify=not self.server.demo)
             station.play_episode(entry, True)
         else:
             self._json({"error": "Adresse inconnue."}, 404)
