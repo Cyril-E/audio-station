@@ -15,6 +15,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from .airplay_output import AirplayOutput, AirplayOutputError, OUTPUT_NAME
 from .bluetooth import BluetoothError, BluetoothReceiver
 from .local_music import IMPORT_DIRECTORY, IMPORT_LABEL, LocalMusic, filename
 from .mpd import Mpd, MpdCommandError, MpdError, argument, records, seconds, track
@@ -152,6 +153,8 @@ class Station:
         self.mpd_endpoint = self.runtime / "mpd.sock"
         self.hook_endpoint = self.runtime / "events.sock"
         self.mpd_binary = shutil.which(os.environ.get("AUDIO_STATION_MPD", "mpd"))
+        self.airplay_output = AirplayOutput(state, runtime)
+        self._airplay_output_initialized = False
         self.ytcast = YtcastReceiver(state, runtime, self.mpd_binary)
         self.ytcast_resume_on_failure = False
         self.airplay_binary = shutil.which(os.environ.get("AUDIO_STATION_SHAIRPORT", "shairport-sync"))
@@ -212,11 +215,12 @@ class Station:
             'follow_inside_symlinks "no"\nfollow_outside_symlinks "no"\n'
             f"bind_to_address {config_string(self.mpd_endpoint)}\n"
             'zeroconf_enabled "no"\n'
-            f"{self._mpd_output_config()}", encoding="utf-8",
+            f"{self._mpd_output_config()}{self.airplay_output.mpd_config()}", encoding="utf-8",
         )
         self.mpd_endpoint.unlink(missing_ok=True)
         self.mpd_process = subprocess.Popen([self.mpd_binary, "--no-daemon", "--stderr", str(config)],
                                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        self._airplay_output_initialized = False
         threading.Thread(target=self._log_mpd, args=(self.mpd_process.stderr,), daemon=True).start()
         self.network.reconnect()
         self.queue_version = None
@@ -256,6 +260,9 @@ class Station:
     def _mpd(self):
         client = Mpd(self.mpd_endpoint)
         try:
+            if self.airplay_output.binary and not self._airplay_output_initialized:
+                self._route_airplay_output(client, bool(self.airplay_output.selected))
+                self._airplay_output_initialized = True
             if not self.initial_volume:
                 client.command("setvol", 35)
                 self.initial_volume = True
@@ -263,6 +270,41 @@ class Station:
         except BaseException:
             client.__exit__(None, None, None)
             raise
+
+    @staticmethod
+    def _route_airplay_output(mpd, remote):
+        outputs = {output["outputname"]: output for output in records(mpd.command("outputs"), ("outputid",))}
+        local, airplay = outputs.get("Audio Station"), outputs.get(OUTPUT_NAME)
+        if not local or not airplay:
+            raise MpdError("Les sorties de lecture MPD ne sont pas prêtes.")
+        destination, previous = (airplay, local) if remote else (local, airplay)
+        if destination["outputenabled"] == "1" and previous["outputenabled"] == "0":
+            return
+        volume = int(dict(mpd.command("status")).get("volume", -1))
+        # Keep the selected output enabled before disabling the other one so the
+        # decoder and the position of the current track stay in place.
+        if destination["outputenabled"] == "0":
+            mpd.command("enableoutput", destination["outputid"])
+        if previous["outputenabled"] == "1":
+            mpd.command("disableoutput", previous["outputid"])
+        if volume >= 0:
+            mpd.command("setvol", volume)
+
+    def _local_airplay_names(self):
+        return self.preferences["airplayName"], self.airplay_name
+
+    def _recover_airplay_output(self):
+        self.airplay_output.selected = ()
+        self._airplay_output_initialized = False
+        try:
+            with Mpd(self.mpd_endpoint) as mpd:
+                if dict(mpd.command("status")).get("state") == "play":
+                    self._checkpoint_podcast(mpd, switching=False)
+                    mpd.command("pause", 1)
+                self._route_airplay_output(mpd, False)
+                self._airplay_output_initialized = True
+        except (OSError, MpdError):
+            LOG.warning("Impossible de rétablir la sortie locale après l’arrêt d’OwnTone.")
 
     @staticmethod
     def _running(process):
@@ -289,6 +331,8 @@ class Station:
             if self.closed:
                 return
             now = time.monotonic()
+            if self.airplay_output.maintain(self._local_airplay_names()) and self.airplay_output.selected:
+                self._recover_airplay_output()
             if self.ytcast.pending is not None:
                 # MPD ties the child to its spawning thread on Linux.
                 self._start_ytcast()
@@ -347,6 +391,7 @@ class Station:
             self.closed = True
             self.network.close()
             self.ytcast.stop()
+            self.airplay_output.close()
             try:
                 self.bluetooth.stop()
             except BluetoothError as error:
@@ -449,6 +494,7 @@ class Station:
             "musicDirectory": str(self.music), "mpdAvailable": mpd_available, "desktop": bool(self.browser_binary),
             "airplayAvailable": airplay_available, "airplayMode": self.airplay_mode,
             "airplayAdvertisedName": self.airplay_name if airplay_available else None,
+            "airplayOutput": self.airplay_output.status(),
             "bluetooth": bluetooth, "ytcast": self.ytcast.status(self.preferences["name"]),
             "external": self.external, "source": source, "playback": playback, "current": current,
             "elapsed": seconds(status.get("elapsed")), "volume": volume if volume >= 0 else None,
@@ -797,12 +843,59 @@ class Station:
             state = self.outputs()
             if not state["available"]:
                 raise StationError(state["error"], 503)
+            if device != self.device and not any(device == item["id"] for item in state["outputs"]):
+                raise StationError("Cette sortie audio n’est plus disponible.", 409)
+            if self.airplay_output.selected:
+                self._change_airplay_outputs(())
             if device == self.device:
                 return state
-            if not any(device == item["id"] for item in state["outputs"]):
-                raise StationError("Cette sortie audio n’est plus disponible.", 409)
             self._apply_output({**self.preferences, self.output_key: device}, device)
             return {**state, "current": device}
+
+    def airplay_output_action(self, data):
+        action = data.get("action")
+        with self.lock:
+            if action == "discover":
+                try:
+                    self.airplay_output.request_discovery()
+                except AirplayOutputError as error:
+                    raise StationError(str(error), 503) from error
+                return
+            if action != "select":
+                raise StationError("Commande de sortie AirPlay inconnue.")
+            ids = data.get("ids")
+            if (not isinstance(ids, list)
+                    or any(not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,20}", value) for value in ids)
+                    or len(set(ids)) != len(ids)):
+                raise StationError("Sélection d’enceintes AirPlay invalide.")
+            self._change_airplay_outputs(tuple(ids))
+
+    def _change_airplay_outputs(self, ids):
+        self._select_player()
+        sender = self.airplay_output
+        previous = sender.selected
+        if ids == previous:
+            return
+        local_names = self._local_airplay_names()
+        try:
+            if ids:
+                sender.set_outputs(ids, local_names)
+            if bool(ids) != bool(previous):
+                with self._mpd() as mpd:
+                    self._route_airplay_output(mpd, bool(ids))
+            if not ids and sender.ready:
+                sender.set_outputs((), local_names)
+        except (AirplayOutputError, OSError, MpdError) as error:
+            if sender.ready:
+                with contextlib.suppress(AirplayOutputError):
+                    sender.set_outputs(previous, local_names)
+            self._airplay_output_initialized = False
+            with contextlib.suppress(OSError, MpdError):
+                with self._mpd():
+                    pass
+            message = str(error) if isinstance(error, AirplayOutputError) else "Le lecteur n’a pas pu changer de sortie."
+            raise StationError(message, 409) from error
+        sender.selected = ids
 
     def _apply_output(self, updated, device):
         self._select_player()

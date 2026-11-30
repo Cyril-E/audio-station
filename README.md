@@ -4,12 +4,13 @@ Lecteur réseau pour les enceintes reliées à un Raspberry Pi. L’iPhone peut 
 
 | Source | Lecture |
 | --- | --- |
-| AirPlay | Récepteur Shairport Sync pour iPhone, iPad et Mac. Avec AirPlay 2, l’iPhone peut diffuser sur le Pi et d’autres enceintes en même temps. [Configuration AirPlay 2](docs/installation.md#airplay-2-et-multiroom). |
+| AirPlay | Le Pi reçoit le son d’un appareil Apple via Shairport Sync. Avec OwnTone, il peut aussi envoyer la lecture d’Audio Station à une ou plusieurs enceintes AirPlay 2. [Réception AirPlay 2](docs/installation.md#airplay-2-et-multiroom), [sortie AirPlay 2](docs/installation.md#envoyer-la-lecture-vers-des-enceintes-airplay-2). |
 | Bluetooth | Récepteur audio A2DP pour les téléphones, tablettes et ordinateurs compatibles. Activez le mode Bluetooth depuis l’interface en mode Lite. |
 | Bibliothèque locale | Déposez vos fichiers audio depuis le navigateur pour les stocker et les écouter sur le Pi. |
 | Bibliothèque NAS | Ajoutez vos partages SMB ou NFS par adresse depuis les réglages. MPD indexe les fichiers pour la recherche et la lecture. |
 | DLNA / UPnP | Détectez et ajoutez les serveurs multimédias du réseau local, puis parcourez leurs dossiers et écoutez leurs fichiers audio. |
 | Radios Internet | Recherchez une station par nom ou par pays. Le lecteur affiche le titre en direct lorsque le flux le transmet. |
+| Matter Casting (bêta) | Envoyez une radio HTTPS à un récepteur Matter associé, équipé d’une application de lecture compatible. [Installation et compatibilité](docs/matter-casting.md). |
 | Apple Podcasts | Recherche dans le catalogue Apple et écoute RSS, avec favoris, épisodes non lus et reprise à la dernière position. |
 | YouTube et YouTube Music | Lecteurs officiels dans Chromium sur le Pi en mode Desktop. En mode Lite ou Desktop, le récepteur audio expérimental utilise [ytcast-open](docs/installation.md#youtube-cast-expérimental). |
 | Apple Music | Lecteur web officiel en mode Desktop. La lecture du catalogue nécessite un abonnement et dépend de la prise en charge du contenu protégé par Chromium sur ce Pi. |
