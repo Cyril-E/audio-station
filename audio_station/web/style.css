@@ -448,8 +448,9 @@ button.result-row:hover { background: var(--soft); }
 .check-row span { display: grid; gap: 2px; }
 .check-row strong { font-size: .89rem; }
 .check-row small { color: var(--muted); font-size: .8rem; }
-.airplay-output { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
-.airplay-output h3 { margin: 0; }
+.airplay-output, .matter-output { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.airplay-output h3, .matter-output h3 { margin: 0; }
+#matter-radio-controls { margin: 0 0 14px; }
 .airplay-output-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 8px; }
 .airplay-output-choices .check-row { margin: 0; }
 .detail-panel dl { display: grid; gap: 8px; margin: 0 0 16px; }

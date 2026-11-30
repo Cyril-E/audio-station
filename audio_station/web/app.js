@@ -14,6 +14,7 @@ const icons = {
   speaker: '<rect x="6" y="2.5" width="12" height="19" rx="2"/><circle cx="12" cy="14.5" r="3.2"/><path d="M12 7h.01"/>',
   disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M8 8a5.7 5.7 0 0 1 4-1.7m4 9.7a5.7 5.7 0 0 1-4 1.7"/>',
   airplay: '<path d="M7 17H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-3m-5-3 5 7H7z"/>',
+  cast: '<path d="M3 6V4h18v15H11M3 9a10 10 0 0 1 10 10m-10-5a5 5 0 0 1 5 5m-5 0h.01"/>',
   bluetooth: '<path d="m7 7 10 10-5 5V2l5 5L7 17"/>',
   arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   chevron: '<path d="m9 5 7 7-7 7"/>',
@@ -166,6 +167,8 @@ let airplayOutputDraft = null;
 let airplayOutputSignature = "";
 let airplayOutputBusy = false;
 let airplayOutputError = "";
+let matterBusy = false;
+let matterChoices = "";
 let outputBusy = false;
 let releaseInfo = null;
 let updateBusy = false;
@@ -258,6 +261,7 @@ function applySession(result) {
     outputInfo = releaseInfo = null;
     airplayOutputDraft = null;
     airplayOutputError = "";
+    $("#matter-pin").value = "";
     updateRequest++;
     updateBusy = false;
     lastUpdateCheck = -Infinity;
@@ -430,6 +434,66 @@ async function changeAirplayOutput(action, ids) {
   if (changed && action === "select") airplayOutputDraft = null;
   airplayOutputBusy = false;
   renderAirplayOutput();
+}
+
+function renderMatterCasting() {
+  const casting = state?.matterCasting;
+  $("#matter-output").hidden = !casting?.discoverable;
+  $("#matter-radio-controls").hidden = !casting?.connected;
+  if (!casting?.discoverable) return;
+
+  const select = $("#matter-destination");
+  const previous = select.value;
+  const signature = JSON.stringify(casting.devices);
+  if (signature !== matterChoices) {
+    matterChoices = signature;
+    select.innerHTML = casting.devices.map((device) =>
+      `<option value="${escape(device.id)}" ${device.codeSupported ? "" : "disabled"}>${escape(device.name)}${device.codeSupported ? "" : " · code indisponible"}</option>`).join("");
+    if (casting.devices.some((device) => device.id === previous)) select.value = previous;
+  }
+  const pending = casting.pending;
+  const selected = casting.devices.find((device) => device.id === select.value);
+  const connected = casting.connected;
+  const busy = matterBusy || !!pending;
+  $("#matter-destination-field").hidden = !casting.devices.length;
+  select.disabled = !casting.ready || busy || !!casting.title;
+  $("#discover-matter").disabled = busy || casting.starting;
+  $("#connect-matter").hidden = !casting.available || !casting.devices.length;
+  $("#connect-matter").disabled = select.disabled || !selected?.codeSupported || selected?.id === connected?.id;
+  $("#cancel-matter").hidden = !["connect", "pin"].includes(pending);
+  $("#cancel-matter").disabled = matterBusy;
+  $("#matter-pin-form").hidden = pending !== "pin";
+  $("#matter-pin").disabled = matterBusy;
+  $("#matter-pin-form button").disabled = matterBusy;
+  const status = casting.error || (pending === "pin" ? "Saisissez le code à huit chiffres affiché par le récepteur."
+    : pending === "connect" ? "Association Matter en cours…"
+    : connected ? `Récepteur associé · ${connected.name}`
+    : casting.starting ? "Démarrage du moteur Matter Casting…"
+    : !casting.available ? "La détection est disponible. Installez le moteur Matter Casting pour essayer la diffusion."
+    : casting.devices.length ? "Choisissez un récepteur et associez-le."
+    : "Détectez les récepteurs Matter sur votre réseau.");
+  text("#matter-output-status", status);
+  if (connected) {
+    text("#matter-radio-status", casting.error || (pending === "launch" ? "Envoi de la radio…"
+      : casting.title ? `${casting.title} envoyée à ${connected.name}` : `Diffusion Matter disponible vers ${connected.name}`));
+  }
+  $("#matter-radio-stop").hidden = !casting.title;
+  $("#matter-radio-stop").disabled = busy;
+}
+
+async function matterAction(action, data = {}) {
+  if (matterBusy) return;
+  matterBusy = true;
+  renderMatterCasting();
+  renderRadioControls();
+  try {
+    if (action === "radio") await change("/api/radios/cast", data);
+    else await change("/api/matter-casting", { action, ...data });
+  } finally {
+    matterBusy = false;
+    renderMatterCasting();
+    renderRadioControls();
+  }
 }
 
 function updateInProgress() {
@@ -838,6 +902,7 @@ function render() {
   renderBluetooth();
   renderYtcast();
   renderAirplayOutput();
+  renderMatterCasting();
   renderOutputs();
   renderDlnaFolderActions();
   renderLocalUpload();
@@ -1418,6 +1483,11 @@ async function loadPodcast(feed) {
 function renderRadioControls() {
   const canPlay = state?.mpdAvailable && !isRemoteSource(state.source) && !radioPlaying;
   $$("[data-radio-play]").forEach((button) => { button.disabled = !canPlay; });
+  const casting = state?.matterCasting;
+  $$("[data-matter-radio]").forEach((button) => {
+    button.hidden = !casting?.connected;
+    button.disabled = matterBusy || !!casting?.pending;
+  });
   $$("[data-radio-favorite], #radio-custom button[type=submit]").forEach((button) => { button.disabled = radioSaving; });
 }
 
@@ -1438,6 +1508,8 @@ function renderRadios() {
       <span class="result-copy"><strong>${name}</strong><small>${escape(detail)}</small></span>
       <button class="icon-button radio-favorite" type="button" data-radio-favorite="${id}" aria-pressed="${favorite}"
         title="${label}" aria-label="${label}">${icon("star")}</button>
+      <button class="icon-button" type="button" data-matter-radio="${id}" title="Diffuser avec Matter Casting (bêta)"
+        aria-label="Diffuser ${name} avec Matter Casting" hidden>${icon("cast")}</button>
       <button class="icon-button" type="button" data-radio-play="${id}" title="Écouter" aria-label="Écouter ${name}">${icon("play")}</button>
     </div>`;
   };
@@ -2010,6 +2082,7 @@ document.addEventListener("click", (event) => {
   if ("podcastAll" in data) changePodcastOverview("status", { read: true });
   if (data.podcastRead) changePodcastOverview("status", { key: data.podcastRead, read: data.podcastMark === "read" });
   if (data.radioPlay) playRadio(data.radioPlay);
+  if (data.matterRadio) matterAction("radio", { id: data.matterRadio, target: state?.matterCasting?.connected?.id });
   if (data.radioFavorite) {
     const id = data.radioFavorite;
     saveRadioFavorite({ action: radioFavorites.some((station) => station.id === id) ? "remove" : "add", id });
@@ -2163,6 +2236,18 @@ $("#outputs-form").addEventListener("submit", (event) => {
   detectOutputs($("#audio-output").value);
 });
 $("#discover-airplay-output").addEventListener("click", () => changeAirplayOutput("discover"));
+$("#discover-matter").addEventListener("click", () => matterAction("discover"));
+$("#matter-destination").addEventListener("change", renderMatterCasting);
+$("#connect-matter").addEventListener("click", () => matterAction("connect", { id: $("#matter-destination").value }));
+$("#cancel-matter").addEventListener("click", () => matterAction("cancel"));
+$("#matter-radio-stop").addEventListener("click", () => matterAction("stop", { id: state?.matterCasting?.connected?.id }));
+$("#matter-pin-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const field = $("#matter-pin");
+  const pin = field.value;
+  field.value = "";
+  matterAction("pin", { pin });
+});
 $("#clear-airplay-output").addEventListener("click", () => changeAirplayOutput("select", []));
 $("#airplay-output-choices").addEventListener("change", () => {
   airplayOutputDraft = new Set($$("[data-airplay-speaker]:checked").map((input) => input.value));

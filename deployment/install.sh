@@ -168,6 +168,8 @@ done < <(find "$project/audio_station" -type f ! -path '*/__pycache__/*' -print0
 install -m 0644 "$project/VERSION" "$staged/VERSION"
 install -m 0644 "$project/deployment/build-ytcast.sh" "$staged/build-ytcast.sh"
 install -m 0644 "$project/deployment/build-owntone.sh" "$staged/build-owntone.sh"
+install -m 0644 "$project/deployment/build-matter-casting.sh" "$staged/build-matter-casting.sh"
+install -m 0644 "$project/deployment/matter-casting-bridge.inc" "$staged/matter-casting-bridge.inc"
 if [[ -n $desktop_user ]]; then
     install -m 0755 "$project/deployment/start-desktop" "$staged/start-desktop"
 fi

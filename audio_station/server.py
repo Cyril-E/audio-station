@@ -22,6 +22,7 @@ from .discovery import StationDiscovery, local_address
 from .dlna import DlnaError, DlnaLibraries, open_media
 from .mcp import Mcp, dlna_entry
 from .local_music import LocalMusicError
+from .matter_casting import MatterCasting
 from .mpd import MpdError
 from .nas import NetworkLibraryError, redact_storage_message
 from .player_api import PLAYER_API_PATH, PlayerApi
@@ -58,11 +59,12 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, address, station, auth):
+        self.demo = isinstance(station, DemoStation)
+        self.state_dir = None if self.demo else station.state_dir
+        self.matter_casting = MatterCasting(self.state_dir)
         super().__init__(address, Request)
         self.station = station
         self.auth = auth
-        self.demo = isinstance(station, DemoStation)
-        self.state_dir = None if self.demo else station.state_dir
         self.dlna = None if self.demo else DlnaLibraries(self.state_dir)
         self.version = current_version()
         self.discovery = StationDiscovery(self.state_dir)
@@ -73,6 +75,10 @@ class Server(ThreadingHTTPServer):
         self.podcast_library = (podcasts.PodcastLibrary(None, read_json, save_json) if self.demo
                                 else station.podcast_library)
         self.radios = radios.Radios(self.state_dir)
+
+    def server_close(self):
+        self.matter_casting.close()
+        super().server_close()
 
     def announce(self):
         if self.server_address[0] not in ("127.0.0.1", "::1"):
@@ -126,6 +132,7 @@ class Request(BaseHTTPRequestHandler):
 
     def _state(self):
         return {**self.server.station.snapshot(), "version": self.server.version,
+                "matterCasting": self.server.matter_casting.status(),
                 "podcastRevision": self.server.podcast_library.revision}
 
     def _authorize(self):
@@ -495,6 +502,8 @@ class Request(BaseHTTPRequestHandler):
             if self.server.demo:
                 raise StationError("Les sorties AirPlay 2 sont disponibles sur le Pi.", 409)
             station.airplay_output_action(data)
+        elif self.path == "/api/matter-casting":
+            self.server.matter_casting.action(data)
         elif self.path == "/api/outputs":
             self._json(station.select_output(data))
             return
@@ -551,6 +560,12 @@ class Request(BaseHTTPRequestHandler):
         elif self.path == "/api/radios/play":
             entry = self.server.radios.entry(data.get("id"), verify=not self.server.demo)
             station.play_episode(entry, True)
+        elif self.path == "/api/radios/cast":
+            casting = self.server.matter_casting
+            target = casting.status()["connected"]
+            if not target or target["id"] != data.get("target"):
+                raise StationError("Associez un récepteur Matter avant de diffuser.", 409)
+            casting.launch(self.server.radios.casting_entry(data.get("id")), target["id"])
         else:
             self._json({"error": "Adresse inconnue."}, 404)
             return

@@ -115,6 +115,10 @@ En mode Desktop, redémarrez avec `systemctl --user restart audio-station-deskto
 
 **Revenir à la sortie du Pi** rend le son aux enceintes câblées. Au redémarrage d’Audio Station, le lecteur reprend la sortie du Pi. Si OwnTone s’arrête pendant l’écoute, la station met le lecteur en pause.
 
+## Matter Casting (bêta)
+
+La bêta permet de choisir un récepteur et de lui envoyer une radio publique HTTPS. Le récepteur ouvre lui-même le flux. [Guide Matter Casting](matter-casting.md).
+
 ## Bibliothèque locale et file d’attente
 
 Dans **Bibliothèques**, déposez des fichiers audio sur la zone d’import ou cliquez pour les sélectionner. La station les conserve dans `/srv/audio-station/music/audio-station-imports` et les indexe dans **Fichiers déposés sur le Pi**. La limite est de 512 Mio par fichier. Un fichier portant le même nom est refusé pour préserver le morceau enregistré.

@@ -327,6 +327,15 @@ class Radios:
                 "title": station["name"], "media": chosen, "alternates": [url for url in urls if url != chosen],
                 "artist": station["country"], "album": "", "source": "radio", "duration": 0}
 
+    def casting_entry(self, identifier):
+        station = self._resolve(identifier)
+        urls = _stream_options(station["url"], *station.get("alternates", ()))
+        secure_urls = [url for url in urls if urlsplit(url).scheme == "https"]
+        if not secure_urls:
+            raise RadioError("Matter Casting nécessite une adresse de flux direct HTTPS.", 415)
+        with open_first(secure_urls, allow_playlist=False, https_only=True) as (url, _):
+            return {"title": station["name"], "media": url}
+
 
 def _container_format(data):
     if data.startswith(b"OggS"):
@@ -440,10 +449,12 @@ def _playlist_urls(response, base):
 
 
 @contextmanager
-def open_live(url, *, allow_playlist=True, icy=False):
+def open_live(url, *, allow_playlist=True, icy=False, https_only=False):
     """Check the live stream before forwarding any data to the local decoder."""
     try:
         with podcasts.open_public(_stream_url(url), icy=icy) as (resolved, response):
+            if https_only and urlsplit(resolved).scheme != "https":
+                raise RadioError("La radio redirige vers une adresse sans HTTPS.", 415)
             mime = (response.getheader("Content-Type") or "").partition(";")[0].strip().lower()
             encoding = (response.getheader("Content-Encoding") or "identity").strip().lower()
             if response.status != 200:
@@ -463,12 +474,12 @@ def open_live(url, *, allow_playlist=True, icy=False):
 
 
 @contextmanager
-def open_first(urls, *, allow_playlist=True, icy=False):
+def open_first(urls, *, allow_playlist=True, icy=False, https_only=False):
     last_error = None
     with ExitStack() as stack:
         for url in urls[:MAX_STREAMS]:
             try:
-                stream = stack.enter_context(open_live(url, allow_playlist=allow_playlist, icy=icy))
+                stream = stack.enter_context(open_live(url, allow_playlist=allow_playlist, icy=icy, https_only=https_only))
             except RadioError as error:
                 last_error = error
             else:

@@ -234,6 +234,10 @@
     </section>
 
     <section id="radios" class="panel work-panel" data-page hidden aria-label="Radios">
+      <div class="settings-actions" id="matter-radio-controls" hidden>
+        <p class="settings-hint" id="matter-radio-status" role="status"></p>
+        <button type="button" class="button secondary" id="matter-radio-stop" hidden>Arrêter la diffusion Matter</button>
+      </div>
       <section class="radio-favorites" aria-labelledby="radio-favorites-title">
         <h2 id="radio-favorites-title">Favoris</h2>
         <p class="settings-hint" id="radio-favorites-status" role="status">Aucune radio en favori.</p>
@@ -320,6 +324,22 @@
             <button class="button secondary" type="button" id="clear-airplay-output" hidden>Revenir à la sortie du Pi</button>
           </div>
         </form>
+        <div class="matter-output fields" id="matter-output" hidden>
+          <h3>Matter Casting (bêta)</h3>
+          <p class="settings-hint" id="matter-output-status" role="status"></p>
+          <label id="matter-destination-field" hidden><span class="stack-label">Récepteur Matter</span><select id="matter-destination"></select></label>
+          <div class="settings-actions">
+            <button type="button" class="button secondary" id="discover-matter">Détecter les récepteurs</button>
+            <button type="button" class="button primary" id="connect-matter" hidden>Associer le récepteur</button>
+            <button type="button" class="button secondary" id="cancel-matter" hidden>Annuler</button>
+          </div>
+          <form class="fields" id="matter-pin-form" hidden>
+            <label><span class="stack-label">Code affiché sur le récepteur</span>
+              <input id="matter-pin" type="text" inputmode="numeric" autocomplete="off" pattern="[0-9]{8}" maxlength="8" required>
+            </label>
+            <div class="settings-actions"><button class="button primary" type="submit">Vérifier le code</button></div>
+          </form>
+        </div>
       </section>
       <section class="panel work-panel detail-panel">
         <h2>Bibliothèque</h2>
