@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "clusters/Clusters.h"
+#include "setup_payload/SetupPayload.h"
 
 namespace {
 
@@ -24,12 +25,16 @@ LinuxCommissionableDataProvider receiverCodeProvider;
 bool awaitingPin = false;
 bool connecting = false;
 
-void Reply(const char * event, const char * reason = "")
+void Reply(const char * event, const char * reason = "", uint8_t pinLength = 0, uint32_t clientCode = 0)
 {
     Json::Value result;
     result["event"] = event;
     if (*reason != '\0')
         result["reason"] = reason;
+    if (pinLength != 0)
+        result["pinLength"] = static_cast<Json::UInt>(pinLength);
+    if (clientCode != 0)
+        result["clientCode"] = static_cast<Json::UInt>(clientCode);
     Json::FastWriter writer;
     const std::string line = writer.write(result);
     // This dedicated pipe carries protocol replies, separately from Matter logs.
@@ -52,20 +57,40 @@ void ConnectionFailed(const char * reason)
     Reply("connect-error", reason);
 }
 
-void Connect(const std::string & instance)
+CHIP_ERROR PreparePasscode(uint32_t pin)
+{
+    LinuxDeviceOptions & options = LinuxDeviceOptions::GetInstance();
+    options.payload.setUpPINCode = pin;
+    CHIP_ERROR error = InitCommissionableDataProvider(receiverCodeProvider, options);
+    options.payload.setUpPINCode = 0;
+    if (error == CHIP_NO_ERROR)
+        error = CastingApp::GetInstance()->UpdateCommissionableDataProvider(&receiverCodeProvider);
+    return error;
+}
+
+void Connect(const std::string & instance, bool codeOnClient)
 {
     auto players = CastingPlayerDiscovery::GetInstance()->GetCastingPlayers();
     auto match = std::find_if(players.begin(), players.end(), [&](const Strong<CastingPlayer> & player) {
         return instance == player->GetInstanceName();
     });
-    if (match == players.end() || !(*match)->GetSupportsCommissionerGeneratedPasscode())
+    if (match == players.end() || (!codeOnClient && !(*match)->GetSupportsCommissionerGeneratedPasscode()))
     {
         ConnectionFailed("receiver-unavailable");
         return;
     }
 
     IdentificationDeclarationOptions options;
-    options.mCommissionerPasscode = true;
+    options.mCommissionerPasscode = !codeOnClient;
+    options.mCdUponPasscodeDialog = codeOnClient;
+    options.mPasscodeLength = codeOnClient ? 8 : 0;
+    uint32_t clientCode = 0;
+    if (codeOnClient &&
+        (chip::SetupPayload::generateRandomSetupPin(clientCode) != CHIP_NO_ERROR || PreparePasscode(clientCode) != CHIP_NO_ERROR))
+    {
+        ConnectionFailed("commissioning-failed");
+        return;
+    }
     if (contentAppVendor != 0)
     {
         chip::Protocols::UserDirectedCommissioning::TargetAppInfo target;
@@ -110,17 +135,23 @@ void Connect(const std::string & instance)
         chip::Protocols::UserDirectedCommissioning::CommissionerDeclaration declaration) {
         if (!connecting)
             return;
-        if (declaration.GetCommissionerPasscode())
+        if (declaration.GetPasscodeDialogDisplayed() && !declaration.GetCommissionerPasscode())
+            Reply("receiver-code-entry");
+        else if (declaration.GetCommissionerPasscode())
         {
             awaitingPin = true;
-            Reply("pin-required");
+            Reply("pin-required", "", declaration.GetPasscodeLength());
         }
         else if (declaration.GetNoAppsFound() && contentAppVendor != 0)
             ConnectionFailed("no-content-app");
         else if (declaration.GetCancelPasscode())
             ConnectionFailed("commissioning-failed");
+        else if (declaration.GetNeedsPasscode())
+            Reply("receiver-needs-passcode");
     };
     receiver->VerifyOrEstablishConnection(callbacks, kCommissioningWindowTimeoutSec, options);
+    if (connecting && codeOnClient)
+        Reply("client-code", "", 8, clientCode);
 }
 
 void SubmitPin(const Json::Value & value)
@@ -131,12 +162,7 @@ void SubmitPin(const Json::Value & value)
         return;
     }
     awaitingPin = false;
-    LinuxDeviceOptions & options = LinuxDeviceOptions::GetInstance();
-    options.payload.setUpPINCode = value.asUInt();
-    CHIP_ERROR error = InitCommissionableDataProvider(receiverCodeProvider, options);
-    options.payload.setUpPINCode = 0;
-    if (error == CHIP_NO_ERROR)
-        error = CastingApp::GetInstance()->UpdateCommissionableDataProvider(&receiverCodeProvider);
+    CHIP_ERROR error = PreparePasscode(value.asUInt());
     if (error == CHIP_NO_ERROR)
         error = receiver->ContinueConnecting();
     if (error != CHIP_NO_ERROR)
@@ -209,7 +235,7 @@ void HandleRequest(intptr_t argument)
     const std::unique_ptr<Json::Value> input(reinterpret_cast<Json::Value *>(argument));
     const std::string action = (*input)["action"].asString();
     if (action == "connect")
-        Connect((*input)["id"].asString());
+        Connect((*input)["id"].asString(), (*input)["codeOnClient"].isBool() && (*input)["codeOnClient"].asBool());
     else if (action == "pin")
         SubmitPin((*input)["pin"]);
     else if (action == "cancel")
