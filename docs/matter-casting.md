@@ -4,7 +4,7 @@ Audio Station détecte les lecteurs Matter sur le réseau local, s’associe en 
 
 ## Récepteurs et sources
 
-- La bêta vise les lecteurs Matter Casting qui génèrent un code d’association à huit chiffres et exposent les commandes `Content Launcher / LaunchURL` et `Media Playback / Stop`.
+- La bêta vise les lecteurs Matter Casting qui génèrent un code d’association numérique et exposent les commandes `Content Launcher / LaunchURL` et `Media Playback / Stop`. La longueur du code peut varier selon le lecteur. Audio Station utilise la longueur annoncée quand elle est disponible.
 - Les radios doivent fournir un flux audio direct et public en HTTPS. France Inter ou FIP peuvent servir de premier essai. Le récepteur doit prendre en charge le format audio du flux.
 - La découverte d’un Echo Show ou d’un Fire TV confirme son annonce Matter. La lecture sur ces appareils dépend de l’application de contenu disponible sur l’appareil et de l’identité Matter autorisée par cette application. Le moteur de cette bêta utilise les certificats de développement du SDK. La lecture sur Echo Show et Fire TV reste à valider. [Rôles Matter Casting chez Amazon](https://developer.amazon.com/docs/fire-tv/overview-of-matter-casting), [attestation des applications](https://developer.amazon.com/docs/fire-tv/matter-casting-app-attestation).
 

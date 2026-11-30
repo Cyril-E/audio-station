@@ -463,9 +463,14 @@ function renderMatterCasting() {
   $("#cancel-matter").hidden = !["connect", "pin"].includes(pending);
   $("#cancel-matter").disabled = matterBusy;
   $("#matter-pin-form").hidden = pending !== "pin";
-  $("#matter-pin").disabled = matterBusy;
+  const pin = $("#matter-pin");
+  const pinLength = casting.pinLength;
+  pin.disabled = matterBusy;
+  pin.maxLength = pinLength || 8;
+  pin.pattern = pinLength ? `[0-9]{${pinLength}}` : "[0-9]{1,8}";
   $("#matter-pin-form button").disabled = matterBusy;
-  const status = casting.error || (pending === "pin" ? "Saisissez le code à huit chiffres affiché par le récepteur."
+  const pinLengthHint = pinLength ? ` à ${pinLength} chiffres` : "";
+  const status = casting.error || (pending === "pin" ? `Saisissez le code${pinLengthHint} s’il s’affiche sur le récepteur.`
     : pending === "connect" ? "Association Matter en cours…"
     : connected ? `Récepteur associé · ${connected.name}`
     : casting.starting ? "Démarrage du moteur Matter Casting…"
