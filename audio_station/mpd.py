@@ -52,11 +52,15 @@ def track(record):
 
 class Mpd(AbstractContextManager):
     def __init__(self, endpoint):
-        self.socket = socket.socket(socket.AF_UNIX)
-        self.socket.settimeout(3)
+        self.socket = None
         self.reader = None
         try:
-            self.socket.connect(str(endpoint))
+            if isinstance(endpoint, tuple):
+                self.socket = socket.create_connection(endpoint, timeout=3)
+            else:
+                self.socket = socket.socket(socket.AF_UNIX)
+                self.socket.settimeout(3)
+                self.socket.connect(str(endpoint))
             self.reader = self.socket.makefile("rb")
             if not self.reader.readline().startswith(b"OK MPD "):
                 raise MpdError("Réponse inattendue du lecteur audio.")
@@ -67,7 +71,8 @@ class Mpd(AbstractContextManager):
     def __exit__(self, *exception):
         if self.reader is not None:
             self.reader.close()
-        self.socket.close()
+        if self.socket is not None:
+            self.socket.close()
 
     def _response(self, name, args):
         line = " ".join((name, *(argument(value) for value in args)))

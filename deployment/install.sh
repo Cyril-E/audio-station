@@ -166,6 +166,7 @@ while IFS= read -r -d '' file; do
     install -D -m 0644 "$file" "$staged/${file#"$project/"}"
 done < <(find "$project/audio_station" -type f ! -path '*/__pycache__/*' -print0)
 install -m 0644 "$project/VERSION" "$staged/VERSION"
+install -m 0644 "$project/deployment/build-ytcast.sh" "$staged/build-ytcast.sh"
 if [[ -n $desktop_user ]]; then
     install -m 0755 "$project/deployment/start-desktop" "$staged/start-desktop"
 fi

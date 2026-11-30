@@ -363,7 +363,28 @@ def _audio_frame(data, offset):
     return ("audio/mpeg", version, layer, rate), length
 
 
-def _probe(response):
+def icy_interval(response):
+    value = response.getheader("icy-metaint")
+    if value is None or value.strip() == "0":
+        return 0
+    if not re.fullmatch(r"[1-9][0-9]{0,7}", value.strip()):
+        raise RadioError("Le flux contient un intervalle de métadonnées radio invalide.", 415)
+    return int(value)
+
+
+def _icy_audio(prefix, interval):
+    audio = bytearray()
+    offset = 0
+    while offset < len(prefix):
+        boundary = offset + interval
+        audio.extend(prefix[offset:boundary])
+        if boundary >= len(prefix):
+            break
+        offset = boundary + 1 + 16 * prefix[boundary]
+    return audio
+
+
+def _probe(response, interval=0):
     prefix = bytearray()
     deadline = time.monotonic() + 5
     while len(prefix) < PROBE_BYTES and time.monotonic() < deadline:
@@ -371,26 +392,28 @@ def _probe(response):
         if not block:
             break
         prefix.extend(block)
-        if len(prefix) < 12:
+        data = _icy_audio(prefix, interval) if interval else prefix
+        if len(data) < 12:
             continue
         start = 0
-        if prefix.startswith(b"ID3"):
-            if any(part & 0x80 for part in prefix[6:10]):
+        if data.startswith(b"ID3"):
+            if any(part & 0x80 for part in data[6:10]):
                 break
-            size = (prefix[6] << 21) | (prefix[7] << 14) | (prefix[8] << 7) | prefix[9]
-            start = 10 + size + (10 if prefix[5] & 0x10 else 0)
+            size = (data[6] << 21) | (data[7] << 14) | (data[8] << 7) | data[9]
+            start = 10 + size + (10 if data[5] & 0x10 else 0)
             if start + 12 > PROBE_BYTES:
                 break
-            if len(prefix) < start + 12:
+            if len(data) < start + 12:
                 continue
-        if mime := _container_format(prefix[start:start + 12]):
+        if mime := _container_format(data[start:start + 12]):
             return mime, bytes(prefix)
         # Icecast can attach a listener in the middle of a frame. Verify the next
         # header at the calculated distance before passing audio to MPD.
-        for offset in range(start, len(prefix) - 6):
-            frame = _audio_frame(prefix, offset)
-            if frame and (following := _audio_frame(prefix, offset + frame[1])) and frame[0] == following[0]:
-                return frame[0][0], bytes(prefix if offset == start else prefix[offset:])
+        for offset in range(start, len(data) - 6):
+            frame = _audio_frame(data, offset)
+            if frame and (following := _audio_frame(data, offset + frame[1])) and frame[0] == following[0]:
+                # Forward ICY framing unaltered so MPD can read the title updates.
+                return frame[0][0], bytes(prefix if interval or offset == start else prefix[offset:])
     raise RadioError("Le lien ne fournit pas un flux audio direct pris en charge.", 415)
 
 
@@ -417,34 +440,35 @@ def _playlist_urls(response, base):
 
 
 @contextmanager
-def open_live(url, *, allow_playlist=True):
+def open_live(url, *, allow_playlist=True, icy=False):
     """Check the live stream before forwarding any data to the local decoder."""
     try:
-        with podcasts.open_public(_stream_url(url)) as (resolved, response):
+        with podcasts.open_public(_stream_url(url), icy=icy) as (resolved, response):
             mime = (response.getheader("Content-Type") or "").partition(";")[0].strip().lower()
             encoding = (response.getheader("Content-Encoding") or "identity").strip().lower()
             if response.status != 200:
                 raise RadioError("La radio n’a pas ouvert son flux audio.", 502)
             if allow_playlist and encoding == "identity" and (
                     mime in PLAYLIST_TYPES or urlsplit(resolved).path.lower().endswith((".m3u", ".pls"))):
-                with open_first(_playlist_urls(response, resolved), allow_playlist=False) as (_, stream):
+                with open_first(_playlist_urls(response, resolved), allow_playlist=False, icy=icy) as (_, stream):
                     yield stream
                 return
             if (mime and mime not in AUDIO_TYPES) or encoding != "identity":
                 raise RadioError("Le lien ne fournit pas un flux audio direct pris en charge.", 415)
-            content_type, prefix = _probe(response)
+            interval = icy_interval(response)
+            content_type, prefix = _probe(response, interval)
             yield content_type, response, prefix
     except (podcasts.PodcastError, OSError, http.client.HTTPException) as error:
         raise RadioError("Impossible de recevoir le flux de cette radio.", 502) from error
 
 
 @contextmanager
-def open_first(urls, *, allow_playlist=True):
+def open_first(urls, *, allow_playlist=True, icy=False):
     last_error = None
     with ExitStack() as stack:
         for url in urls[:MAX_STREAMS]:
             try:
-                stream = stack.enter_context(open_live(url, allow_playlist=allow_playlist))
+                stream = stack.enter_context(open_live(url, allow_playlist=allow_playlist, icy=icy))
             except RadioError as error:
                 last_error = error
             else:

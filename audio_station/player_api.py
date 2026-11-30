@@ -12,7 +12,7 @@ from .station import StationError, read_json, save_json, station_name
 PLAYER_API_PATH = "/api/v1/player"
 DEVICE_ID = re.compile(r"[0-9a-f]{24}")
 AUTHORIZATION = re.compile(r"(?i:Bearer) (as_([0-9a-f]{24})\.[A-Za-z0-9_-]{43})")
-REMOTE_SOURCES = {"airplay", "bluetooth", "web"}
+REMOTE_SOURCES = {"airplay", "bluetooth", "web", "ytcast"}
 COMMANDS = {"play": "resume", "resume": "resume", "pause": "pause", "toggle": "toggle", "stop": "stop",
             "next": "next", "previous": "previous", "seek": "seek", "volume": "volume",
             "repeat": "repeat", "shuffle": "shuffle", "play-id": "play-id"}
@@ -20,7 +20,10 @@ VALUE_COMMANDS = {"seek", "volume", "repeat", "shuffle", "play-id"}
 
 
 def _track(row):
-    return {key: row[key] for key in ("id", "title", "artist", "album", "duration", "source")} if row else None
+    if not row:
+        return None
+    return {key: row[key] for key in ("id", "title", "artist", "album", "duration", "source", "liveTitle")
+            if key in row}
 
 
 class PlayerApi:

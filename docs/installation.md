@@ -139,9 +139,13 @@ Dans **Radios**, choisissez **France** pour retrouver d’abord les antennes nat
 
 Pour une station absente du catalogue, utilisez **Ajouter une radio par URL**. Donnez-lui un nom et saisissez l’adresse publique d’un flux MP3, AAC ou Ogg, ou d’une liste M3U ou PLS qui mène à un flux direct. Quand plusieurs adresses sont disponibles pour une station, Audio Station essaie une autre adresse si la première échoue. [Annuaire Radio Browser](https://www.radio-browser.info/).
 
+Quand le flux transmet un titre au format ICY, Audio Station l’affiche dans le lecteur et le mini-lecteur avec le nom de la station. Pour les autres flux, le lecteur affiche le nom de la station. [Métadonnées ICY dans MPD](https://mpd.readthedocs.io/en/stable/user.html#icy-metadata).
+
 ## Favoris de podcasts
 
 Dans **Podcasts**, ouvrez une émission ou son flux RSS, puis choisissez **Ajouter aux favoris**. Le nombre d’épisodes non lus est actualisé à l’ouverture du flux. Dès qu’un épisode commence à jouer, la station le marque comme lu. Le bouton **Tout marquer comme lu** agit sur le flux ouvert. Chaque épisode peut également être marqué comme lu ou non lu.
+
+Lorsque vous rouvrez un épisode interrompu, **Reprendre à…** indique la position mémorisée sur le Pi. La reprise fonctionne aussi pour les épisodes hors favoris et après redémarrage. À la fin d’un épisode, Audio Station efface son point de reprise. Le serveur du podcast doit permettre le déplacement dans le flux.
 
 ## Apparence et sauvegarde
 
@@ -182,6 +186,22 @@ Depuis Audio Station 1.6.0, ouvrez **Réglages → API de lecture** pour créer 
 ## Services web
 
 En mode Desktop, **Services → Ouvrir sur le Pi** lance le site officiel dans Chromium sur le Pi. Les comptes et playlists privées se gèrent dans ce navigateur. Apple Music demande un abonnement et une prise en charge du contenu protégé sur ce Pi. Pour contrôler la session graphique à distance, le Pi doit être associé à votre compte Raspberry Pi Connect et disposer d’une session Wayland ouverte. [Partage d’écran Raspberry Pi Connect](https://www.raspberrypi.com/documentation/services/connect.html#screen-sharing), [Apple Music sur le web](https://support.apple.com/en-gb/guide/music-web-review/apdm8de77edb/web).
+
+## YouTube Cast expérimental
+
+Cette option utilise `ytcast-open` pour recevoir l’audio de YouTube et de YouTube Music via DIAL sur le réseau local. La détection dans l’application et la lecture dépendent de la compatibilité de YouTube. Utilisez cette option sur un réseau de confiance, avec le téléphone et le Pi sur le même réseau IPv4. La découverte utilise SSDP (UDP 1900) et DIAL (TCP 8008).
+
+Sur le Pi, installez les outils de compilation et [Rust](https://rustup.rs/) en version 1.89 ou plus récente. Compilez ensuite depuis votre compte ordinaire. La compilation peut prendre plusieurs minutes sur un Pi 3B.
+
+```sh
+sudo apt install build-essential ca-certificates curl protobuf-compiler python3
+bash /opt/audio-station/build-ytcast.sh "$HOME/audio-station-receiver"
+sudo install -D -m 0755 "$HOME/audio-station-receiver/ytcast-open" /usr/local/libexec/audio-station/ytcast-open
+```
+
+Dans **À l’écoute → YouTube Cast**, choisissez **Activer le récepteur**. Une fois le récepteur prêt, ouvrez la liste Cast dans YouTube ou YouTube Music et sélectionnez le nom de la pièce. Le volume et la lecture se pilotent depuis l’application de diffusion. **Quitter YouTube Cast** rend la sortie à la station. La file locale est conservée et la lecture interrompue reste en pause.
+
+Le récepteur utilise une instance MPD séparée accessible uniquement depuis le Pi. Le script prépare une version précise de `ytcast-open` avec le flux audio local au Pi. [Code de ytcast-open](https://github.com/mthwJsmith/ytcast-open).
 
 ## Mettre à jour
 

@@ -231,7 +231,8 @@ class Mcp:
                        for row in snapshot["queue"][:30]]
             current = snapshot["current"]
             return {**{key: snapshot[key] for key in ("name", "source", "playback", "elapsed", "volume", "queueLength")},
-                    "current": {key: current[key] for key in ("title", "artist", "album", "duration")} if current else None,
+                    "current": {key: current[key] for key in ("title", "artist", "album", "duration", "liveTitle")
+                                if key in current} if current else None,
                     "queue": cleaned}
         if name == "libraries":
             return {"libraries": self._library_sources()}

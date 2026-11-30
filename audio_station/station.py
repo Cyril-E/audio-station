@@ -20,7 +20,9 @@ from .local_music import IMPORT_DIRECTORY, IMPORT_LABEL, LocalMusic, filename
 from .mpd import Mpd, MpdCommandError, MpdError, argument, records, seconds, track
 from .nas import MOUNT_ID, NetworkLibraries, NetworkLibraryError, redact_storage_message
 from .outputs import OutputDiscoveryError, alsa_outputs, pulse_outputs
+from .podcasts import PodcastLibrary
 from .providers import provider_url
+from .ytcast import YtcastError, YtcastReceiver
 
 
 LOG = logging.getLogger(__name__)
@@ -142,9 +144,16 @@ class Station:
         self.bluetooth = BluetoothReceiver(self.device, enabled=bluetooth and self.backend == "alsa" and not desktop)
         self.bluetooth_selected = False
         self.episodes = read_json(self.episodes_path)
+        self.podcast_library = PodcastLibrary(state, read_json, save_json)
+        self._has_podcasts = any(episode.get("source", "podcast") == "podcast" for episode in self.episodes.values())
+        self._podcast_player_id = self._podcast_marked = self._podcast_sample = None
+        self._podcast_resume = None
+        self._next_podcast_check = 0
         self.mpd_endpoint = self.runtime / "mpd.sock"
         self.hook_endpoint = self.runtime / "events.sock"
         self.mpd_binary = shutil.which(os.environ.get("AUDIO_STATION_MPD", "mpd"))
+        self.ytcast = YtcastReceiver(state, runtime, self.mpd_binary)
+        self.ytcast_resume_on_failure = False
         self.airplay_binary = shutil.which(os.environ.get("AUDIO_STATION_SHAIRPORT", "shairport-sync"))
         self.browser_binary = None
         if desktop and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
@@ -182,12 +191,16 @@ class Station:
             raise StationError("Audio Station utilise déjà ce dossier de données.") from err
         self.network = NetworkLibraries(state, self.mpd_endpoint, read_json, save_json)
 
-    def _start_mpd(self):
+    def _mpd_output_config(self):
         output = ""
         if self.backend == "alsa":
-            output = f"  device {config_string(self.device)}\n"
+            output = f'  device {config_string(self.device)}\n  close_on_pause "yes"\n'
         elif self.backend == "pulse" and self.device != "default":
             output = f"  sink {config_string(self.device)}\n"
+        return (f'audio_output {{\n  type "{self.backend}"\n  name "Audio Station"\n'
+                f'  mixer_type "software"\n{output}}}\n')
+
+    def _start_mpd(self):
         config = self.runtime / "mpd.conf"
         config.write_text(
             f"music_directory {config_string(self.music)}\n"
@@ -199,8 +212,7 @@ class Station:
             'follow_inside_symlinks "no"\nfollow_outside_symlinks "no"\n'
             f"bind_to_address {config_string(self.mpd_endpoint)}\n"
             'zeroconf_enabled "no"\n'
-            f'audio_output {{\n  type "{self.backend}"\n  name "Audio Station"\n'
-            f'  mixer_type "software"\n{output}}}\n', encoding="utf-8",
+            f"{self._mpd_output_config()}", encoding="utf-8",
         )
         self.mpd_endpoint.unlink(missing_ok=True)
         self.mpd_process = subprocess.Popen([self.mpd_binary, "--no-daemon", "--stderr", str(config)],
@@ -277,6 +289,13 @@ class Station:
             if self.closed:
                 return
             now = time.monotonic()
+            if self.ytcast.pending is not None:
+                # MPD ties the child to its spawning thread on Linux.
+                self._start_ytcast()
+            if self.ytcast.maintain():
+                self._recover_ytcast()
+            if self.ytcast.ready:
+                self.ytcast_resume_on_failure = False
             if self.bluetooth_selected and not self.bluetooth.status()["active"]:
                 self.bluetooth_selected = False
                 self.attempt_airplay = 0
@@ -298,6 +317,13 @@ class Station:
                     LOG.exception("Impossible de démarrer MPD")
             if self._running(self.mpd_process):
                 self.local_music.index(self.mpd_endpoint)
+                if self._has_podcasts and now >= self._next_podcast_check:
+                    self._next_podcast_check = now + 1
+                    try:
+                        with Mpd(self.mpd_endpoint) as mpd:
+                            self._observe_podcast(mpd)
+                    except (MpdError, OSError):
+                        LOG.debug("Impossible d’actualiser la position du podcast.", exc_info=True)
             if (self._running(self.airplay_process) and not self.airplay_active
                     and self.airplay_name != self.preferences["airplayName"]):
                 self._terminate_airplay()
@@ -305,7 +331,7 @@ class Station:
             if not self._running(self.airplay_process):
                 self.airplay_active = False
                 if (self.airplay_binary and self.preferences["airplayEnabled"]
-                        and not self.bluetooth.status()["active"]
+                        and not self.ytcast.active and not self.bluetooth.status()["active"]
                         and not self.retiring and now >= self.attempt_airplay):
                     self.attempt_airplay = now + 8
                     try:
@@ -317,8 +343,10 @@ class Station:
 
     def close(self):
         with self.lock:
+            self._checkpoint_podcast()
             self.closed = True
             self.network.close()
+            self.ytcast.stop()
             try:
                 self.bluetooth.stop()
             except BluetoothError as error:
@@ -350,11 +378,14 @@ class Station:
                 self._terminate_browser()
                 try:
                     with self._mpd() as mpd:
+                        self._checkpoint_podcast(mpd)
                         mpd.command("stop")
                 except (MpdError, OSError):
                     LOG.warning("MPD indisponible au démarrage de la diffusion AirPlay")
 
     def _select_player(self):
+        if self.ytcast.active:
+            raise StationError("Quittez le mode YouTube Cast pour reprendre le lecteur.", 409)
         if self.bluetooth.status()["active"]:
             raise StationError("Quittez le mode Bluetooth pour reprendre le lecteur.", 409)
         if self.airplay_active:
@@ -362,7 +393,7 @@ class Station:
         if self.external:
             raise StationError("Fermez le service web pour reprendre le lecteur.", 409)
 
-    def _track(self, row):
+    def _track(self, row, *, current=False):
         result = track(row)
         if result["path"].startswith(f"{IMPORT_DIRECTORY}/"):
             result["source"] = "local"
@@ -373,6 +404,10 @@ class Station:
                           artist=entry.get("artist", ""), album=entry.get("album", ""),
                           duration=result["duration"] or entry.get("duration", 0),
                           source=entry.get("source", "podcast"), path=None)
+            if current and result["source"] == "radio" and row.get("title"):
+                live_title = " ".join("".join(char if char.isprintable() else " " for char in row["title"]).split())[:350]
+                if live_title and live_title.casefold() != result["title"].casefold():
+                    result["liveTitle"] = live_title
         return result
 
     def _snapshot(self):
@@ -389,7 +424,7 @@ class Station:
                 stats = dict(mpd.command("stats"))
                 mpd_available = True
                 rows = records(mpd.command("currentsong"))
-                current = self._track(rows[0]) if rows else None
+                current = self._track(rows[0], current=True) if rows else None
                 version = self._queue_revision(status)
                 if version != self.queue_version:
                     self.queue = [self._track(row) for row in records(mpd.command("playlistinfo", f"0:{QUEUE_PAGE}"))]
@@ -401,6 +436,8 @@ class Station:
         source = current["source"] if current else None
         if bluetooth["active"]:
             source, playback, current = "bluetooth", "external", None
+        elif self.ytcast.active:
+            source, playback, current = "ytcast", "external", None
         elif self.airplay_active:
             source, playback, current = "airplay", "playing", None
         elif self.external:
@@ -412,7 +449,7 @@ class Station:
             "musicDirectory": str(self.music), "mpdAvailable": mpd_available, "desktop": bool(self.browser_binary),
             "airplayAvailable": airplay_available, "airplayMode": self.airplay_mode,
             "airplayAdvertisedName": self.airplay_name if airplay_available else None,
-            "bluetooth": bluetooth,
+            "bluetooth": bluetooth, "ytcast": self.ytcast.status(self.preferences["name"]),
             "external": self.external, "source": source, "playback": playback, "current": current,
             "elapsed": seconds(status.get("elapsed")), "volume": volume if volume >= 0 else None,
             "repeat": status.get("repeat") == "1", "shuffle": status.get("random") == "1",
@@ -520,24 +557,85 @@ class Station:
                     return mpd.cover(path)
         return None
 
-    def podcast_playback(self, previous_id):
-        with self.lock:
-            if not self._running(self.mpd_process):
-                return None, None
-            with Mpd(self.mpd_endpoint) as mpd:
-                status = dict(mpd.command("status"))
-                if status.get("state") == "pause":
-                    return previous_id, None
-                if status.get("state") != "play":
-                    return None, None
-                if ((self.mpd_process.pid, status.get("songid")) == previous_id
-                        or seconds(status.get("elapsed")) <= 0):
-                    return previous_id, None
-                row = dict(mpd.command("currentsong"))
-            prefix = f"http://127.0.0.1:{self.port}/stream/"
+    def _observe_podcast(self, mpd, *, resume=True):
+        if not self._has_podcasts:
+            return
+        status = dict(mpd.command("status"))
+        playback = status.get("state")
+        song_id = status.get("songid")
+        identity = (self.mpd_process.pid, song_id) if playback in ("play", "pause") and song_id else None
+        changed = identity != self._podcast_player_id
+        previous = self._podcast_sample
+        episode = previous[0] if previous and not changed else None
+        if changed and identity is not None:
+            row = dict(mpd.command("currentsong"))
+            if row.get("id") != song_id:
+                return
             path = row.get("file", "")
-            return (self.mpd_process.pid, row.get("id")), (
-                self.stream_entry(path[len(prefix):]) if path.startswith(prefix) else None)
+            prefix = self._stream_uri("")
+            entry = self.stream_entry(path[len(prefix):]) if path.startswith(prefix) else None
+            if entry and entry.get("source", "podcast") == "podcast":
+                episode = entry
+
+        if changed and previous:
+            previous_episode, elapsed, duration = previous
+            if resume and duration and duration - elapsed <= min(1.5, duration / 3):
+                self.podcast_library.remember_position(previous_episode, 0)
+            self.podcast_library.flush_progress(force=True)
+        self._podcast_player_id = identity
+        if changed:
+            self._podcast_resume = None
+        if not episode:
+            self._podcast_sample = None
+            self._podcast_marked = None
+            return
+
+        elapsed = seconds(status.get("elapsed"))
+        duration = seconds(status.get("duration")) or episode.get("duration", 0)
+        if changed and playback == "play" and elapsed < 2:
+            position = self.podcast_library.resume_position(episode)
+            if position and (not duration or position < duration):
+                self._podcast_resume = position, time.monotonic() + 8
+        self._podcast_sample = (episode, elapsed, duration)
+        if self._podcast_resume:
+            position, deadline = self._podcast_resume
+            if elapsed >= 4 or time.monotonic() >= deadline:
+                self._podcast_resume = None
+            elif not resume or playback != "play":
+                return
+            else:
+                try:
+                    mpd.command("seekid", song_id, position)
+                except MpdCommandError:
+                    # MPD can receive a seek before the new HTTP decoder is ready.
+                    return
+                self._podcast_resume = None
+                elapsed = position
+                self._podcast_sample = (episode, elapsed, duration)
+        if elapsed > 0:
+            self.podcast_library.remember_position(episode, elapsed)
+            if (playback == "play" and self._podcast_marked != identity
+                    and self.podcast_library.mark_playing(episode)):
+                self._podcast_marked = identity
+        self.podcast_library.flush_progress(force=playback == "pause")
+
+    def _checkpoint_podcast(self, mpd=None, *, switching=True):
+        if not self._has_podcasts:
+            return
+        try:
+            if self._running(self.mpd_process):
+                if mpd is None:
+                    with Mpd(self.mpd_endpoint) as client:
+                        self._observe_podcast(client, resume=False)
+                else:
+                    self._observe_podcast(mpd, resume=False)
+            self.podcast_library.flush_progress(force=True)
+        except (MpdError, OSError):
+            LOG.debug("Impossible d’enregistrer la position du podcast.", exc_info=True)
+        finally:
+            if switching:
+                self._podcast_player_id = self._podcast_marked = self._podcast_sample = None
+                self._podcast_resume = None
 
     def stream_entry(self, key):
         return self.episodes.get(key)
@@ -565,9 +663,18 @@ class Station:
             key = episode["key"]
             self._store_stream_entries({key: episode})
             with self._mpd() as mpd:
+                if immediate:
+                    self._checkpoint_podcast(mpd)
                 identifier = self._add_to_queue(mpd, self._stream_uri(key))
+                is_podcast = episode.get("source", "podcast") == "podcast"
+                self._has_podcasts |= is_podcast
                 if immediate:
                     mpd.command("playid", identifier)
+                    if is_podcast:
+                        try:
+                            self._observe_podcast(mpd)
+                        except (MpdError, OSError):
+                            LOG.debug("Impossible de reprendre le podcast.", exc_info=True)
 
     def _rollback_folder(self, identifiers, options):
         commands = [("deleteid", identifier) for identifier in reversed(identifiers)]
@@ -628,6 +735,7 @@ class Station:
                             if value != "0":
                                 options[option] = value
                                 mpd.command(option, 0)
+                        self._checkpoint_podcast(mpd, switching=False)
                         mpd.command("playid", identifiers[0])
             except (MpdError, OSError) as error:
                 restored = self._rollback_folder(identifiers, options)
@@ -698,6 +806,7 @@ class Station:
 
     def _apply_output(self, updated, device):
         self._select_player()
+        self._checkpoint_podcast()
         self._terminate_airplay()
         self.attempt_airplay = self.attempt_mpd = 0
         if self._running(self.mpd_process):
@@ -730,6 +839,7 @@ class Station:
                     self._select_player()
                     if self._running(self.mpd_process):
                         with self._mpd() as mpd:
+                            self._checkpoint_podcast(mpd)
                             mpd.command("stop")
                     receiver = self.airplay_process
                     self._terminate_airplay()
@@ -746,6 +856,58 @@ class Station:
             except BluetoothError as error:
                 raise StationError(str(error), 409) from error
 
+    def ytcast_action(self, data):
+        action = data.get("action")
+        with self.lock:
+            if action == "disable":
+                self.ytcast.stop()
+                self.ytcast.error = ""
+                self.ytcast_resume_on_failure = False
+                self.attempt_airplay = 0
+                return
+            if action != "enable":
+                raise StationError("Commande YouTube Cast inconnue.")
+            if self.ytcast.active:
+                return
+            self._select_player()
+            try:
+                self.ytcast.schedule(self.preferences["name"])
+            except YtcastError as error:
+                raise StationError(str(error), 503) from error
+
+    def _start_ytcast(self):
+        try:
+            if self.airplay_active:
+                raise YtcastError("Terminez la diffusion AirPlay avant d’activer YouTube Cast.")
+            receiver = self.airplay_process
+            self._terminate_airplay()
+            if self._running(receiver):
+                receiver.wait(timeout=4)
+            with self._mpd() as mpd:
+                status = dict(mpd.command("status"))
+                if status.get("state") == "play":
+                    self._checkpoint_podcast(mpd, switching=False)
+                    mpd.command("pause", 1)
+                    self.ytcast_resume_on_failure = True
+            self.ytcast.start(self._mpd_output_config(), int(status.get("volume", -1)))
+            return
+        except YtcastError as error:
+            self.ytcast.error = str(error)
+        except subprocess.TimeoutExpired:
+            self.ytcast.error = "AirPlay se ferme. Réessayez dans quelques secondes."
+        except (MpdError, OSError):
+            self.ytcast.error = "Le moteur audio est indisponible. Réessayez dans quelques secondes."
+        self.ytcast.stop()
+        self._recover_ytcast()
+
+    def _recover_ytcast(self):
+        if self.ytcast_resume_on_failure:
+            with contextlib.suppress(MpdError, OSError):
+                with self._mpd() as mpd:
+                    mpd.command("pause", 0)
+        self.ytcast_resume_on_failure = False
+        self.attempt_airplay = 0
+
     def external_action(self, data):
         provider = data.get("provider")
         with self.lock:
@@ -755,11 +917,14 @@ class Station:
             url = provider_url(provider, data.get("url", ""))
             if not self.browser_binary:
                 raise StationError("Le navigateur du Pi nécessite Raspberry Pi OS avec bureau.", 409)
+            if self.ytcast.active:
+                raise StationError("Quittez le mode YouTube Cast avant d’ouvrir ce service.", 409)
             if self.bluetooth.status()["active"]:
                 raise StationError("Quittez le mode Bluetooth avant d’ouvrir ce service.", 409)
             if self.airplay_active:
                 raise StationError("Terminez la diffusion AirPlay avant d’ouvrir ce service.", 409)
             with self._mpd() as mpd:
+                self._checkpoint_podcast(mpd)
                 mpd.command("stop")
             if self.external != provider:
                 previous = self.browser_process
@@ -781,6 +946,10 @@ class Station:
         with self.lock, self._mpd() as mpd:
             if action in {"toggle", "pause", "resume", "next", "previous", "seek", "play-id", "play-track"}:
                 self._select_player()
+            if action in {"stop", "clear", "play-id"}:
+                self._checkpoint_podcast(mpd)
+            elif action in {"next", "previous", "play-track", "remove-id", "toggle", "pause"}:
+                self._checkpoint_podcast(mpd, switching=False)
             if action in {"toggle", "pause", "resume"}:
                 state = dict(mpd.command("status"))["state"]
                 if action == "pause":
@@ -819,6 +988,11 @@ class Station:
                 mpd.command("setvol", integer(value, 0, 100))
             elif action == "seek":
                 mpd.command("seekcur", seek_value(value))
+                self._podcast_resume = None
+                self._observe_podcast(mpd, resume=False)
+                if value == 0 and self._podcast_sample:
+                    self.podcast_library.remember_position(self._podcast_sample[0], 0)
+                    self.podcast_library.flush_progress(force=True)
             elif action in {"repeat", "shuffle"}:
                 mpd.command("repeat" if action == "repeat" else "random", int(flag(value)))
             else:

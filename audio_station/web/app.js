@@ -47,7 +47,7 @@ const timeText = (seconds) => {
   const minutes = Math.floor(value / 60);
   return `${minutes}:${String(value % 60).padStart(2, "0")}`;
 };
-const isRemoteSource = (source) => ["airplay", "web", "bluetooth"].includes(source);
+const isRemoteSource = (source) => ["airplay", "web", "bluetooth", "ytcast"].includes(source);
 const appearanceKey = "audio-station-appearance";
 const appearanceModes = ["system", "light", "dark"];
 const appearancePalettes = ["maison", "forest", "ocean", "plum", "sunset"];
@@ -121,6 +121,8 @@ let toastTimer;
 let requests = 0;
 let pending = 0;
 let changingBluetooth = false;
+let changingYtcast = false;
+let ytcastError = "";
 let bluetoothError = "";
 let libraryVersion = 0;
 let podcastVersion = 0;
@@ -439,8 +441,8 @@ function renderMiniPlayer(current, playback, locked) {
   const title = $("#mini-title");
   const artist = $("#mini-artist");
   const radioSubtitle = { playing: "Radio en direct", paused: "Radio en pause" }[playback];
-  const subtitle = current.source === "radio" ? radioSubtitle : current.artist || "";
-  for (const [node, label] of [[title, current.title], [artist, subtitle]]) {
+  const subtitle = current.liveTitle ? current.title : current.source === "radio" ? radioSubtitle : current.artist || "";
+  for (const [node, label] of [[title, current.liveTitle || current.title], [artist, subtitle]]) {
     if (node.textContent !== label) {
       node.textContent = label;
       node.title = label;
@@ -471,6 +473,10 @@ function renderPlayer() {
       icon: "bluetooth", tag: "Bluetooth", title: bluetooth?.name || state.bluetoothName || "Récepteur Bluetooth",
       status: bluetooth?.pairing ? "Jumelage ouvert" : "Mode actif", device: "l’appareil connecté",
     },
+    ytcast: {
+      icon: "video", tag: "YouTube Cast", title: state.ytcast?.name || "Récepteur YouTube",
+      status: state.ytcast?.ready ? "Prêt à recevoir" : "Démarrage…", device: "l’application YouTube",
+    },
   }[source];
   const locked = Boolean(remote);
   const playing = playback === "playing";
@@ -480,11 +486,12 @@ function renderPlayer() {
   $("#now-source > span:first-child").innerHTML = icon(sourceIcon);
   text("#now-status", remote?.status || { playing: source === "radio" ? "En direct" : "En lecture", paused: "En pause", idle: "" }[playback]);
   text("#now-album", current?.album || "");
-  text("#now-title", remote?.title || current?.title || "Rien en lecture");
+  text("#now-title", remote?.title || current?.liveTitle || current?.title || "Rien en lecture");
   text("#now-artist", remote ? `Pilotez la lecture et le volume depuis ${remote.device}.` :
-    current ? current.artist || "" : "Choisissez une source audio.");
+    current?.liveTitle ? current.title : current ? current.artist || "" : "Choisissez une source audio.");
   $("#close-player").hidden = source !== "web";
   $("#manage-bluetooth").hidden = source !== "bluetooth";
+  $("#manage-ytcast").hidden = source !== "ytcast";
   $("#cover > span").innerHTML = icon(sourceIcon);
   const art = ["nas", "local"].includes(current?.source) && current.id !== null
     ? state.demo ? "/assets/demo-cover.jpg" : `/api/art/${current.id}` : "";
@@ -499,7 +506,7 @@ function renderPlayer() {
 
   const seek = $("#seek");
   const duration = current?.duration || 0;
-  $("#timeline").hidden = source === "radio";
+  $("#timeline").hidden = source === "radio" || source === "ytcast";
   seek.disabled = !duration || locked || !mpdAvailable;
   if (!editing.has("seek")) {
     seek.max = String(Math.ceil(duration) || 100);
@@ -681,13 +688,48 @@ function renderBluetooth() {
   for (const action of ["enable", "disable", "pair"]) {
     const button = $(`[data-bluetooth="${action}"]`);
     button.hidden = action === "enable" ? Boolean(active) : !active;
-    button.disabled = changingBluetooth || (action === "enable" && !available) || (action === "pair" && pairing);
+    button.disabled = changingBluetooth || (action === "enable" && (!available || isRemoteSource(state?.source))) ||
+      (action === "pair" && pairing);
   }
   const error = $("#bluetooth-error");
   const message = bluetoothError || bluetooth.error || "";
   if (error.textContent !== message) error.textContent = message;
   error.hidden = !message;
-  $$("#library [data-mode=play], #podcasts [data-mode=play]").forEach((button) => { button.disabled = Boolean(active); });
+  const locked = isRemoteSource(state?.source);
+  $$("#library [data-mode=play], #podcasts [data-mode=play]").forEach((button) => { button.disabled = locked; });
+}
+
+function renderYtcast() {
+  const { available, active, ready, name, error } = state?.ytcast || {};
+  let label = "Vérification…";
+  let detail = "Vérification du récepteur…";
+  if (state) {
+    label = "Installation requise";
+    detail = "Installez ytcast-open sur le Pi pour recevoir le son de YouTube ou YouTube Music.";
+    if (active && ready) {
+      label = "Prêt à recevoir";
+      detail = `Sur le même réseau, ouvrez YouTube ou YouTube Music, touchez l’icône Cast et sélectionnez « ${name} ».`;
+    } else if (active) {
+      label = "Démarrage…";
+      detail = "Connexion du récepteur YouTube en cours.";
+    } else if (available) {
+      label = "Récepteur expérimental";
+      detail = "Activez le récepteur pour réserver la sortie audio à YouTube ou YouTube Music. Avec une lecture en cours, la file de la station reste en pause.";
+    }
+  }
+  if ($("#ytcast-detail").textContent !== detail) text("#ytcast-detail", detail);
+  text("#ytcast-card-status", label);
+  $("#ytcast-card").classList.toggle("is-active", Boolean(active));
+  $("#ytcast-install").hidden = !state || available || active;
+  const enable = $('[data-ytcast="enable"]');
+  enable.hidden = Boolean(active);
+  enable.disabled = changingYtcast || !available || !state?.mpdAvailable || isRemoteSource(state?.source);
+  const disable = $('[data-ytcast="disable"]');
+  disable.hidden = !active;
+  disable.disabled = changingYtcast;
+  const message = ytcastError || error || "";
+  if ($("#ytcast-error").textContent !== message) text("#ytcast-error", message);
+  $("#ytcast-error").hidden = !message;
 }
 
 function render() {
@@ -695,15 +737,18 @@ function render() {
   text("#room-name", state.name);
   renderUpdate();
   const bluetooth = state.bluetooth?.active;
+  const ytcast = state.ytcast?.active;
   const airplayName = state.airplayName ?? state.name;
   const airplayAdvertisedName = state.airplayAdvertisedName || airplayName;
   text("#airplay-card-status", !state.airplayEnabled ? "Désactivé" : bluetooth ? "Suspendu pendant le Bluetooth" :
+    ytcast ? "Suspendu pendant YouTube Cast" :
     state.airplayAvailable ? "Prêt à recevoir" : "Récepteur indisponible");
   text("#library-card-status", state.indexing ? "Indexation en cours" :
     state.libraryCount ? `${state.libraryCount} titre${state.libraryCount > 1 ? "s" : ""} indexé${state.libraryCount > 1 ? "s" : ""}` : "Bibliothèque audio");
   text("#airplay-detail", !state.airplayEnabled
     ? "Activez le récepteur dans les réglages de la station."
     : bluetooth ? "Quittez le mode Bluetooth pour écouter avec AirPlay."
+    : ytcast ? "Quittez YouTube Cast pour écouter avec AirPlay."
     : state.demo ? `Le récepteur porte le nom « ${airplayAdvertisedName} » dans cette démonstration.`
     : `Sur le même réseau, ouvrez le Centre de contrôle de votre iPhone, touchez l’icône AirPlay de la lecture et sélectionnez « ${airplayAdvertisedName} ».`);
   text("#scan-label", state.indexing ? "Indexation…" : "Indexer la bibliothèque");
@@ -719,14 +764,16 @@ function render() {
     fields.airplayEnabled.checked = state.airplayEnabled;
   }
   text("#service-status", bluetooth ? "Quittez le mode Bluetooth pour ouvrir un service sur le Pi." :
+    ytcast ? "Quittez YouTube Cast pour ouvrir un service sur le Pi." :
     state.external ? `${providers[state.external]?.name} est ouvert sur le Pi.` :
     state.desktop ? "Chromium est disponible sur le Pi. Utilisez son bureau pour vous connecter et piloter la lecture." :
     "La lecture sur le Pi nécessite une session Raspberry Pi OS avec bureau et Chromium.");
-  $$(".launch-pi").forEach((button) => { button.disabled = !state.desktop || bluetooth; });
+  $$(".launch-pi").forEach((button) => { button.disabled = !state.desktop || bluetooth || ytcast; });
   $("#close-service").hidden = !state.external;
   renderPlayer();
   renderQueue();
   renderBluetooth();
+  renderYtcast();
   renderDlnaFolderActions();
   renderLocalUpload();
   if (activePage === "radios") renderRadioControls();
@@ -783,14 +830,28 @@ async function changeBluetooth(action) {
   }
 }
 
-function resultRow(item, attrs, summary, iconName = "note", extraControls = "") {
+async function changeYtcast(action) {
+  const dialog = $("#ytcast-dialog");
+  changingYtcast = true;
+  ytcastError = "";
+  renderYtcast();
+  const changed = await change("/api/ytcast", { action }, "", (error) => {
+    if (dialog.open) ytcastError = error.message;
+    else toast(error.message, true);
+  });
+  changingYtcast = false;
+  renderYtcast();
+  if (changed && dialog.open) dialog.querySelector(`[data-ytcast="${action === "enable" ? "disable" : "enable"}"]`).focus();
+}
+
+function resultRow(item, attrs, summary, iconName = "note", extraControls = "", playLabel = "Écouter") {
   const title = escape(item.title);
   return `<div class="result-row">
     <span class="result-icon" data-icon="">${icon(iconName)}</span>
     <span class="result-copy"><strong>${title}</strong><small>${escape(summary)}</small></span>
     <span class="result-duration">${item.duration ? timeText(item.duration) : ""}</span>
     <button class="icon-button" type="button" ${attrs} data-mode="add" title="Ajouter" aria-label="Ajouter ${title}">${icon("plus")}</button>
-    <button class="icon-button" type="button" ${attrs} data-mode="play" title="Écouter" aria-label="Écouter ${title}"${state?.bluetooth?.active ? " disabled" : ""}>${icon("play")}</button>
+    <button class="icon-button" type="button" ${attrs} data-mode="play" title="${playLabel}" aria-label="${playLabel} — ${title}"${isRemoteSource(state?.source) ? " disabled" : ""}>${icon("play")}</button>
     ${extraControls}
   </div>`;
 }
@@ -1167,11 +1228,17 @@ function applyPodcastOverview(result, feed) {
         ${icon("chevron")}</button>`).join("") ||
       '<p class="empty-message">Ajoutez aux favoris les podcasts que vous souhaitez suivre.</p>';
   }
-  if (podcast.feed === feed && podcast.data &&
-      (podcast.data.favorite !== result.favorite || podcast.data.read.join() !== result.read.join())) {
-    podcast.data = { ...podcast.data, favorite: result.favorite, read: result.read };
-    renderPodcast();
-  }
+  const previous = podcast.data;
+  if (podcast.feed !== feed || !previous) return;
+  const resume = result.resume || {};
+  const episodes = previous.episodes.map((episode) => {
+    if (!Object.hasOwn(resume, episode.statusKey) && !Object.hasOwn(previous.resume || {}, episode.statusKey)) return episode;
+    const resumeAt = resume[episode.statusKey] || 0;
+    return resumeAt === episode.resumeAt ? episode : { ...episode, resumeAt };
+  });
+  podcast.data = { ...previous, favorite: result.favorite, read: result.read, resume, episodes };
+  if (previous.favorite !== result.favorite || previous.read.join() !== result.read.join() ||
+      episodes.some((episode, index) => episode !== previous.episodes[index])) renderPodcast();
 }
 
 async function refreshPodcastOverview() {
@@ -1245,8 +1312,9 @@ function renderPodcast() {
     const readButton = data.favorite ? `<button class="icon-button podcast-read-toggle" type="button"
       data-podcast-read="${escape(episode.key)}" data-podcast-mark="${isRead ? "unread" : "read"}"
       title="${label}" aria-label="${label} — ${escape(episode.title)}">${icon(isRead ? "read" : "unread")}</button>` : "";
-    const summary = [data.favorite ? status : "", dateLabel].filter(Boolean).join(" · ");
-    return resultRow(episode, `data-episode="${escape(episode.key)}"`, summary, "podcast", readButton);
+    const resume = episode.resumeAt >= 1 ? `Reprendre à ${timeText(episode.resumeAt)}` : "";
+    const summary = [data.favorite ? status : "", dateLabel, resume].filter(Boolean).join(" · ");
+    return resultRow(episode, `data-episode="${escape(episode.key)}"`, summary, "podcast", readButton, resume || "Écouter");
   });
   const favoriteLabel = data.favorite ? "Retirer des favoris" : "Ajouter aux favoris";
   $("#podcast-results").innerHTML = `<div class="list-head podcast-head">
@@ -1832,9 +1900,14 @@ document.addEventListener("click", (event) => {
       bluetoothError = "";
       renderBluetooth();
     }
+    if (data.dialog === "ytcast") {
+      ytcastError = "";
+      renderYtcast();
+    }
     $(`#${data.dialog}-dialog`).showModal();
   }
   if (data.bluetooth) changeBluetooth(data.bluetooth);
+  if (data.ytcast) changeYtcast(data.ytcast);
   if (data.command) {
     const action = data.command;
     const value = ["repeat", "shuffle"].includes(action) ? !state?.[action] : undefined;

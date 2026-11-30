@@ -18,6 +18,8 @@ from .mpd import seconds
 
 APPLE_SEARCH = "https://itunes.apple.com/search"
 MAX_FEED_BYTES = 8 * 1024 * 1024
+MAX_RESUME_POINTS = 2000
+RESUME_SAVE_INTERVAL = 5
 REDIRECTS = {301, 302, 303, 307, 308}
 TLS = ssl.create_default_context()
 ITUNES = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
@@ -80,10 +82,12 @@ def _connect(parsed, headers):
 
 
 @contextmanager
-def open_public(url, byte_range=None):
+def open_public(url, byte_range=None, *, icy=False):
     headers = {"User-Agent": "AudioStation/1.0", "Accept-Encoding": "identity"}
     if byte_range:
         headers["Range"] = byte_range
+    if icy:
+        headers["Icy-MetaData"] = "1"
     visited = set()
     for _ in range(12):
         parsed = public_url(url)
@@ -212,11 +216,17 @@ def _show_id(url):
 
 
 class PodcastLibrary:
-    """Persist favorites and read markers. Counts reflect the latest opened feed."""
+    """Persist podcasts, read markers and per-episode resume positions."""
 
     def __init__(self, state_dir, read_json, save_json):
         self.path = Path(state_dir) / "podcasts.json" if state_dir is not None else None
+        self.progress_path = Path(state_dir) / "podcast-progress.json" if state_dir is not None else None
         self._shows = read_json(self.path) if self.path else {}
+        self._positions = read_json(self.progress_path) if self.progress_path else {}
+        if not isinstance(self._positions, dict):
+            self._positions = {}
+        self._progress_dirty = False
+        self._next_progress_save = 0
         self._save_json = save_json
         self._lock = threading.RLock()
         self.revision = 0
@@ -247,11 +257,45 @@ class PodcastLibrary:
             ]
             favorites.sort(key=lambda show: (show["title"].casefold(), show["feed"]))
             current = self._shows.get(identifier, {})
+            prefix = f"{identifier}:"
+            resume = {key[len(prefix):]: position for key, position in self._positions.items()
+                      if key.startswith(prefix)} if identifier else {}
             return {"favorites": favorites, "favorite": current.get("favorite", False),
-                    "read": current.get("read", []), "revision": self.revision}
+                    "read": current.get("read", []), "resume": resume, "revision": self.revision}
 
-    def has_favorites(self):
-        return any(show["favorite"] for show in self._shows.values())
+    @staticmethod
+    def _progress_key(episode):
+        show, key = episode.get("_podcast_show"), episode.get("_podcast_episode")
+        return f"{show}:{key}" if show and key else episode["key"]
+
+    def resume_position(self, episode):
+        with self._lock:
+            return seconds(self._positions.get(self._progress_key(episode), self._positions.get(episode["key"])))
+
+    def remember_position(self, episode, position):
+        key = self._progress_key(episode)
+        position = round(seconds(position), 1)
+        with self._lock:
+            legacy = episode["key"] if key != episode["key"] else None
+            previous = self._positions.pop(legacy, None)
+            if previous is None and position == self._positions.get(key, 0):
+                return
+            self._positions.pop(key, None)
+            if position:
+                self._positions[key] = position
+            while len(self._positions) > MAX_RESUME_POINTS:
+                self._positions.pop(next(iter(self._positions)))
+            self._progress_dirty = True
+
+    def flush_progress(self, *, force=False):
+        with self._lock:
+            now = time.monotonic()
+            if self._progress_dirty and (force or now >= self._next_progress_save):
+                if self.progress_path:
+                    self._save_json(self.progress_path, self._positions)
+                self._progress_dirty = False
+                self._next_progress_save = now + RESUME_SAVE_INTERVAL
+                self.revision += 1
 
     def browse(self, url):
         url = _feed_address(url)
@@ -264,7 +308,9 @@ class PodcastLibrary:
             favorites = self.overview(url)
             return {
                 "title": data["title"], "artist": data["artist"], "feed": url,
-                "episodes": [{key: value for key, value in entry.items() if key != "media"}
+                "episodes": [{**{key: value for key, value in entry.items() if key != "media"},
+                              "resumeAt": seconds(self._positions.get(f"{identifier}:{entry['statusKey']}",
+                                                                       self._positions.get(entry["key"])))}
                              for entry in data["episodes"]],
                 **favorites,
             }
@@ -318,5 +364,8 @@ class PodcastLibrary:
         key = episode.get("_podcast_episode")
         with self._lock:
             current = self._shows.get(identifier)
-            if current and current["favorite"] and key and key not in current["read"]:
+            if not current or not current["favorite"] or not key:
+                return False
+            if key not in current["read"]:
                 self._store(identifier, {**current, "read": sorted([*current["read"], key])})
+            return True

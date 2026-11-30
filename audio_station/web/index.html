@@ -92,6 +92,7 @@
               <p id="now-artist">Choisissez une source.</p>
               <button type="button" class="text-button" data-external-close hidden id="close-player">Fermer le navigateur <span data-icon="close"></span></button>
               <button type="button" class="text-button" data-dialog="bluetooth" aria-haspopup="dialog" hidden id="manage-bluetooth">Gérer le Bluetooth <span data-icon="arrow"></span></button>
+              <button type="button" class="text-button" data-dialog="ytcast" aria-haspopup="dialog" hidden id="manage-ytcast">Gérer YouTube Cast <span data-icon="arrow"></span></button>
             </div>
           </div>
           <div class="timeline" id="timeline">
@@ -131,6 +132,10 @@
               <span class="source-icon rose" data-icon="radio"></span><span class="source-arrow" data-icon="arrow"></span>
               <strong>Radios</strong><small>Écoute en direct</small>
             </a>
+            <button type="button" class="source-card" data-dialog="ytcast" aria-haspopup="dialog" id="ytcast-card">
+              <span class="source-icon rose" data-icon="video"></span><span class="source-arrow" data-icon="arrow"></span>
+              <strong>YouTube Cast</strong><small id="ytcast-card-status">Vérification…</small>
+            </button>
           </div>
         </section>
       </div>
@@ -467,6 +472,20 @@
         <button class="button primary" type="button" data-bluetooth="enable" disabled>Activer le Bluetooth</button>
         <button class="button secondary" type="button" data-bluetooth="disable" hidden>Quitter le mode Bluetooth</button>
         <button class="button primary" type="button" data-bluetooth="pair" hidden>Jumeler un appareil</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="ytcast-dialog" aria-labelledby="ytcast-heading" aria-describedby="ytcast-detail">
+    <div class="dialog-body">
+      <span class="source-icon rose" data-icon="video"></span>
+      <h2 id="ytcast-heading">Écouter avec YouTube Cast</h2>
+      <p id="ytcast-detail" role="status">Vérification du récepteur…</p>
+      <p class="inline-error" id="ytcast-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="button secondary" type="button" data-dismiss>Fermer</button>
+        <a class="button secondary" id="ytcast-install" href="https://github.com/Cyril-E/audio-station/blob/main/docs/installation.md#youtube-cast-exp%C3%A9rimental" hidden>Installation</a>
+        <button class="button primary" type="button" data-ytcast="enable" disabled>Activer le récepteur</button>
+        <button class="button primary" type="button" data-ytcast="disable" hidden>Quitter YouTube Cast</button>
       </div>
     </div>
   </dialog>

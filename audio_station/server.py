@@ -13,7 +13,6 @@ import signal
 import socketserver
 import tempfile
 import threading
-import time
 from urllib.parse import parse_qs, urlsplit
 
 from . import backups, podcasts, radios
@@ -71,33 +70,14 @@ class Server(ThreadingHTTPServer):
                         if not self.demo and find_spec("cryptography") else None)
         self.mcp = Mcp(station, self.dlna, self.state_dir, self.version)
         self.player_api = PlayerApi(station, self.state_dir, self.version)
-        self.podcast_library = podcasts.PodcastLibrary(self.state_dir, read_json, save_json)
+        self.podcast_library = (podcasts.PodcastLibrary(None, read_json, save_json) if self.demo
+                                else station.podcast_library)
         self.radios = radios.Radios(self.state_dir)
-        self._podcast_track = None
-        self._podcast_check = 0
 
     def announce(self):
         if self.server_address[0] not in ("127.0.0.1", "::1"):
             self.discovery.announce(self.station.preferences["name"], self.server_port, self.version,
                                     sharing=self.sharing is not None)
-
-    def observe_podcasts(self):
-        if not self.podcast_library.has_favorites():
-            self._podcast_track = None
-            return
-        now = time.monotonic()
-        if now < self._podcast_check:
-            return
-        self._podcast_check = now + 1
-        try:
-            identifier, episode = self.station.podcast_playback(self._podcast_track)
-            if episode:
-                self.podcast_library.mark_playing(episode)
-            self._podcast_track = identifier
-        except MpdError:
-            LOG.debug("Le lecteur est indisponible pour le suivi des podcasts.")
-        except OSError:
-            LOG.debug("Impossible d’actualiser le suivi des podcasts.", exc_info=True)
 
 
 class Request(BaseHTTPRequestHandler):
@@ -213,8 +193,10 @@ class Request(BaseHTTPRequestHandler):
 
     def _live_radio(self, url, alternates):
         self.close_connection = True
-        with radios.open_first((url, *alternates)) as (_, (content_type, audio, first_bytes)):
-            self._headers(200, content_type)
+        icy = self.headers.get("Icy-MetaData") == "1"
+        with radios.open_first((url, *alternates), icy=icy) as (_, (content_type, audio, first_bytes)):
+            interval = radios.icy_interval(audio)
+            self._headers(200, content_type, extra={"icy-metaint": str(interval)} if interval else None)
             if self.command != "HEAD":
                 with contextlib.suppress(OSError, http.client.HTTPException):
                     self.wfile.write(first_bytes)
@@ -505,6 +487,10 @@ class Request(BaseHTTPRequestHandler):
             station.external_action(data)
         elif self.path == "/api/bluetooth":
             station.bluetooth_action(data)
+        elif self.path == "/api/ytcast":
+            if self.server.demo:
+                raise StationError("Le récepteur YouTube est disponible sur le Pi.", 409)
+            station.ytcast_action(data)
         elif self.path == "/api/outputs":
             self._json(station.select_output(data))
             return
@@ -661,7 +647,6 @@ def main():
         while not stop.is_set():
             if not args.demo:
                 station.maintain()
-            server.observe_podcasts()
             stop.wait(0.5)
 
 

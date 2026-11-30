@@ -9,9 +9,9 @@ Lecteur réseau pour les enceintes reliées à un Raspberry Pi. L’iPhone peut 
 | Bibliothèque locale | Déposez vos fichiers audio depuis le navigateur pour les stocker et les écouter sur le Pi. |
 | Bibliothèque NAS | Ajoutez vos partages SMB ou NFS par adresse depuis les réglages. MPD indexe les fichiers pour la recherche et la lecture. |
 | DLNA / UPnP | Détectez et ajoutez les serveurs multimédias du réseau local, puis parcourez leurs dossiers et écoutez leurs fichiers audio. |
-| Radios Internet | Recherchez une station par nom ou par pays et écoutez son flux en direct sur le Pi. |
-| Apple Podcasts | Recherche dans le catalogue Apple et écoute depuis le flux RSS de l’éditeur, avec favoris et suivi des épisodes non lus. |
-| YouTube et YouTube Music | Lecteurs officiels dans Chromium sur le Pi en mode Desktop. Ouvrez le service ou collez un lien de playlist. Les listes privées demandent une connexion dans Chromium. |
+| Radios Internet | Recherchez une station par nom ou par pays. Le lecteur affiche le titre en direct lorsque le flux le transmet. |
+| Apple Podcasts | Recherche dans le catalogue Apple et écoute RSS, avec favoris, épisodes non lus et reprise à la dernière position. |
+| YouTube et YouTube Music | Lecteurs officiels dans Chromium sur le Pi en mode Desktop. En mode Lite ou Desktop, le récepteur audio expérimental utilise [ytcast-open](docs/installation.md#youtube-cast-expérimental). |
 | Apple Music | Lecteur web officiel en mode Desktop. La lecture du catalogue nécessite un abonnement et dépend de la prise en charge du contenu protégé par Chromium sur ce Pi. |
 
 Sources techniques [Shairport Sync](https://github.com/mikebrady/shairport-sync), [MPD](https://mpd.readthedocs.io/en/stable/user.html), [catalogue Apple](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/Searching.html), [RSS Apple Podcasts](https://podcasters.apple.com/support/823-podcast-requirements), [lecteur web Apple Music](https://support.apple.com/en-gb/guide/music-web-review/apdm8de77edb/web).

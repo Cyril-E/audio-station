@@ -48,9 +48,10 @@ L’adresse affichée dans les réglages inclut `/api/v1/player`. Ajoutez `/queu
 ```
 
 - `playback` vaut `playing`, `paused`, `idle` ou `external`. `current` contient le titre sélectionné, y compris en pause, ou `null` s’il est indisponible.
-- `source` vaut `local`, `nas`, `dlna`, `radio`, `podcast`, `airplay`, `bluetooth`, `web` ou `null`.
+- `source` vaut `local`, `nas`, `dlna`, `radio`, `podcast`, `airplay`, `bluetooth`, `web`, `ytcast` ou `null`.
+- Pour la radio en cours, `current.title` désigne la station et `current.liveTitle` fournit le titre en direct lorsque celui-ci est disponible.
 - `elapsed` et `duration` sont en secondes. Une durée de `0` peut indiquer un direct ou une durée inconnue. `volume` est compris entre 0 et 100, ou vaut `null` si le niveau est indisponible.
-- `controllable` indique que le lecteur intégré accepte les commandes. Pour une source AirPlay, Bluetooth ou un service web, la lecture reste pilotée par l’appareil ou le service qui la diffuse. L’API indique la source active et `current` vaut `null` pour ces sources.
+- `controllable` indique que le lecteur intégré accepte les commandes. Pour les sources AirPlay, Bluetooth, YouTube Cast et les services web, la lecture reste pilotée par l’appareil ou le service qui la diffuse. L’API indique la source active et `current` vaut `null` pour ces sources.
 - `canSeek` indique qu’une position de lecture peut être demandée pour ce titre.
 
 Pour un affichage, interrogez l’état toutes les quelques secondes. Après une commande, utilisez directement l’état renvoyé par le `POST`.
