@@ -45,10 +45,3 @@ Ouvrez [l’aperçu local](http://127.0.0.1:8080). Les titres de démonstration 
 ## Pochette de démonstration
 
 La pochette `audio_station/web/assets/demo-cover.jpg` a été créée avec l’outil ImageGen intégré.
-
-<details>
-<summary>Prompt de génération</summary>
-
-> Asset for a French local-network hifi player: one square album cover entirely filled by an editorial still-life photograph. A broad translucent forest-green vinyl record, grooves clearly visible, with a small burnt-orange blank center label and tiny spindle hole, seen straight overhead at a slight diagonal perspective, crossing over simple deep pine-green and dusty sage sheets of textured paper. A strong warm slanted ray of evening sunlight breaks across the composition, leaving sharp olive shadows. Subtle analog grain, fine record grooves, understated minimal contemporary record-shop art direction. Close-up crop, record occupies most of the square, visually bold and legible at 120 px. The image is a flat full-bleed album cover suitable as digital artwork, with no packaging, no border, no lettering, no logos, no hands, no other objects.
-
-</details>
