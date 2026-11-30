@@ -5,6 +5,7 @@ Description=Audio Station (bureau du Raspberry Pi)
 StateDirectory=audio-station
 StateDirectoryMode=0700
 EnvironmentFile=/etc/audio-station.env
+EnvironmentFile=-/etc/audio-station-airplay2.env
 ExecStart=/usr/bin/python3 -m audio_station.server --host 0.0.0.0 --desktop --state %S/audio-station
 WorkingDirectory=/opt/audio-station
 Restart=on-failure

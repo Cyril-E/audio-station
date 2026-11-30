@@ -10,6 +10,12 @@ Exécutez cette commande dans le Terminal du Raspberry Pi. Le script télécharg
 curl -fsSL https://raw.githubusercontent.com/Cyril-E/audio-station/main/deployment/bootstrap.sh | bash
 ```
 
+Pour activer AirPlay 2 dès l’installation, ajoutez `--airplay2`. Le Pi compile Shairport Sync et NQPTP, puis configure le récepteur et le service de synchronisation. Prévoyez quelques minutes de compilation sur un Pi 3B. Vous pouvez combiner cette option avec celles décrites ci-dessous.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Cyril-E/audio-station/main/deployment/bootstrap.sh | bash -s -- --airplay2
+```
+
 Pour activer aussi le récepteur Bluetooth en mode Lite, ajoutez `-s -- --bluetooth` après `bash`.
 
 ```sh
@@ -24,7 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/Cyril-E/audio-station/main/deployme
 
 En mode Desktop, lancez `/opt/audio-station/start-desktop` dans le Terminal du bureau ou reconnectez la session graphique. Audio Station démarre aux prochaines ouvertures du bureau.
 
-Pour installer depuis une copie du dépôt, exécutez `sudo bash deployment/install.sh` depuis sa racine. Les options `--bluetooth`, `--desktop` et `--alsa` sont les mêmes.
+Pour installer depuis une copie du dépôt, exécutez `sudo bash deployment/install.sh` depuis sa racine. Les options `--airplay2`, `--bluetooth`, `--desktop` et `--alsa` sont les mêmes.
 
 ## Première connexion
 
@@ -48,7 +54,9 @@ Pour écouter avec AirPlay depuis un iPhone, ouvrez le Centre de contrôle, touc
 
 ### AirPlay 2 et multiroom
 
-L’installation standard utilise AirPlay classique. En mode Lite, vous pouvez activer AirPlay 2 en installant une version adaptée de Shairport Sync et le service de synchronisation NQPTP. La diffusion simultanée depuis un iPhone vers le Pi et des HomePod a été validée avec Audio Station 1.7.1 sur un Raspberry Pi 3B sous Trixie 64 bits, équipé d’un HiFiBerry DAC+, avec Shairport Sync 5.6.3 et NQPTP 1.2.9. [Multiroom dans Shairport Sync](https://github.com/mikebrady/shairport-sync/blob/5.6.3/AIRPLAY2.md#what-works).
+L’installation standard utilise AirPlay classique. À partir de la version 1.8.0, utilisez `--airplay2` avec la commande d’installation pour ajouter Shairport Sync et NQPTP, en mode Lite ou Desktop. Vous pouvez relancer la commande avec cette option sur une station déjà installée en reprenant son mode actuel. La diffusion simultanée depuis un iPhone vers le Pi et des HomePod a été validée sur un Raspberry Pi 3B sous Trixie 64 bits, équipé d’un HiFiBerry DAC+, avec Shairport Sync 5.6.3 et NQPTP 1.2.9. [Installation en une ligne](#installation-en-une-ligne), [Multiroom dans Shairport Sync](https://github.com/mikebrady/shairport-sync/blob/5.6.3/AIRPLAY2.md#what-works).
+
+#### Installation manuelle en mode Lite
 
 Installez d’abord les dépendances de compilation indiquées pour Debian, dont `libplist-utils`, ainsi que `systemd-dev` sur Trixie. Suivez le guide Linux de NQPTP pour compiler et installer son service système à partir du tag `1.2.9`. Compilez ensuite Shairport Sync avec les commandes ci-dessous. Audio Station lance le récepteur avec la sortie audio sélectionnée dans ses réglages. [Dépendances de compilation](https://github.com/mikebrady/shairport-sync/blob/5.6.3/BUILD.md#2-get-tools-and-libraries), [Installation de NQPTP](https://github.com/mikebrady/nqptp/blob/1.2.9/README.md#build-and-install).
 

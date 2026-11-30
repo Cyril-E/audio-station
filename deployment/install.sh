@@ -3,12 +3,13 @@ set -euo pipefail
 
 usage() {
     cat <<'TXT'
-sudo bash deployment/install.sh [--alsa PÉRIPHÉRIQUE] [--bluetooth]
-sudo bash deployment/install.sh --desktop UTILISATEUR
+sudo bash deployment/install.sh [--alsa PÉRIPHÉRIQUE] [--bluetooth] [--airplay2]
+sudo bash deployment/install.sh --desktop UTILISATEUR [--airplay2]
 
 Sans option, Audio Station est installé en service système avec ALSA.
 Avec --desktop, il démarre à l’ouverture du bureau de l’utilisateur et utilise sa sortie audio.
 Avec --bluetooth en mode Lite, il installe le récepteur audio Bluetooth.
+Avec --airplay2, il installe le récepteur et le service de synchronisation AirPlay 2.
 Les réglages matériels et réseau sont dans /etc/audio-station.env.
 TXT
 }
@@ -16,6 +17,7 @@ TXT
 desktop_user=
 alsa_device=
 bluetooth=0
+airplay2=0
 while (($#)); do
     case "$1" in
         --help|-h) usage; exit 0 ;;
@@ -26,6 +28,7 @@ while (($#)); do
             [[ $# -ge 2 && -z $alsa_device && $2 =~ ^[A-Za-z0-9_:.=,+-]+$ && $2 != -* ]] || { usage; exit 2; }
             alsa_device=$2 ;;
         --bluetooth) bluetooth=1; shift; continue ;;
+        --airplay2) airplay2=1; shift; continue ;;
         *) usage; exit 2 ;;
     esac
     shift 2
@@ -36,6 +39,11 @@ if [[ -n $desktop_user ]] && { [[ -n $alsa_device ]] || ((bluetooth)); }; then
 fi
 if [[ $EUID != 0 ]] || ! command -v apt-get >/dev/null || ! command -v systemctl >/dev/null; then
     echo "Lancez cet installateur avec sudo sur Raspberry Pi OS." >&2
+    exit 1
+fi
+exec 9>>/run/audio-station-install.lock
+if ! flock -n 9; then
+    echo "Une installation Audio Station est déjà en cours." >&2
     exit 1
 fi
 if [[ -n $desktop_user ]]; then
@@ -117,9 +125,23 @@ build_dir=$(mktemp -d /opt/.audio-station.XXXXXX)
 staged="$build_dir/app"
 previous="$build_dir/previous"
 switching=0
+airplay2_selected=0
+airplay2_new_unit=0
 cleanup() {
     local result=$?
     trap - EXIT
+    if ((result != 0 && airplay2_selected)); then
+        if [[ -f $build_dir/previous-airplay2.env ]]; then
+            install -m 0644 "$build_dir/previous-airplay2.env" "$airplay2_environment"
+        else
+            rm -f -- "$airplay2_environment"
+        fi
+    fi
+    if ((result != 0 && airplay2_new_unit)); then
+        systemctl disable --now nqptp.service || true
+        rm -f -- "$airplay2_unit"
+        systemctl daemon-reload || true
+    fi
     if ((result != 0 && switching)); then
         if [[ -d $previous ]]; then
             rm -rf -- "$install_dir"
@@ -133,6 +155,11 @@ cleanup() {
     exit "$result"
 }
 trap cleanup EXIT
+
+if ((airplay2)); then
+    source "$project/deployment/airplay2.sh"
+    airplay2_install "$build_dir/airplay2" "$desktop_user"
+fi
 
 install -d -m 0755 "$staged"
 while IFS= read -r -d '' file; do
@@ -188,6 +215,14 @@ for unit in audio-station-update.service audio-station-update.path audio-station
     install -D -m 0644 "$project/deployment/$unit" "/etc/systemd/system/$unit"
 done
 
+if ((airplay2)); then
+    if [[ -f $airplay2_environment ]]; then
+        cp -- "$airplay2_environment" "$build_dir/previous-airplay2.env"
+    fi
+    airplay2_selected=1
+    install -m 0644 "$build_dir/airplay2/airplay2.env" "$airplay2_environment"
+fi
+
 switching=1
 if [[ -d $install_dir ]]; then
     mv -- "$install_dir" "$previous"
@@ -217,3 +252,6 @@ fi
 printf '%s\n' "$mode" > "$mode_file"
 systemctl daemon-reload
 systemctl enable --now audio-station-update.path audio-station-smb.path
+if ((airplay2)); then
+    printf '%s\n' 'AirPlay 2 est configuré. Sélectionnez la station depuis le centre de contrôle de l’iPhone.'
+fi

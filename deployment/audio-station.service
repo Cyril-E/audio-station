@@ -1,6 +1,6 @@
 [Unit]
 Description=Audio Station
-After=network.target avahi-daemon.service
+After=network.target avahi-daemon.service nqptp.service
 Wants=avahi-daemon.service
 
 [Service]
@@ -10,6 +10,7 @@ SupplementaryGroups=audio
 StateDirectory=audio-station
 StateDirectoryMode=0700
 EnvironmentFile=/etc/audio-station.env
+EnvironmentFile=-/etc/audio-station-airplay2.env
 ExecStart=/usr/bin/python3 -m audio_station.server --host 0.0.0.0 --state /var/lib/audio-station
 WorkingDirectory=/opt/audio-station
 Restart=on-failure

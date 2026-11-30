@@ -24,6 +24,12 @@ Depuis le Terminal d’un Raspberry Pi sous Raspberry Pi OS Bookworm ou Trixie.
 curl -fsSL https://raw.githubusercontent.com/Cyril-E/audio-station/main/deployment/bootstrap.sh | bash
 ```
 
+Pour installer aussi AirPlay 2 et le multiroom, lancez la commande avec l’option `--airplay2`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Cyril-E/audio-station/main/deployment/bootstrap.sh | bash -s -- --airplay2
+```
+
 Le compte initial est `station`. Le mot de passe de démarrage est généré pour chaque Pi et doit être remplacé lors de la première connexion. Le guide décrit les variantes Bluetooth et Desktop, la sélection de la sortie audio, le montage du NAS et les mises à jour. [Guide d’installation](docs/installation.md), [versions publiées](https://github.com/Cyril-E/audio-station/releases).
 
 Le serveur MCP permet à un agent IA du réseau local de rechercher des morceaux, de lancer un album et de piloter la lecture. [Connexion d’un agent MCP](docs/installation.md#pilotage-par-un-agent-ia).

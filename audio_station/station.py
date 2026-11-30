@@ -150,12 +150,15 @@ class Station:
         if desktop and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
             self.browser_binary = shutil.which("chromium") or shutil.which("chromium-browser")
         self.airplay_mode = "AirPlay"
+        self.airplay_backend = "pa" if self.backend == "pulse" else "alsa"
         if self.airplay_binary:
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 version = subprocess.run([self.airplay_binary, "-V"], capture_output=True, text=True,
                                          timeout=3, check=True)
                 if re.search(r"(?:^|-)AirPlay2(?:-|$)", version.stdout.strip()):
                     self.airplay_mode = "AirPlay 2"
+                if self.backend == "pulse" and "-PulseAudio-" in version.stdout:
+                    self.airplay_backend = "pulseaudio"
         self.mpd_process = None
         self.airplay_process = None
         self.airplay_name = None
@@ -224,12 +227,11 @@ class Station:
         args = (sys.executable, str(HOOK), str(self.hook_endpoint), str(self.generation))
         start = config_string(shlex.join((*args, "start")))
         end = config_string(shlex.join((*args, "end")))
-        backend = "pa" if self.backend == "pulse" else "alsa"
-        output = f'alsa = {{ output_device = {config_string(self.device)}; }};\n' if backend == "alsa" else ""
+        output = f'alsa = {{ output_device = {config_string(self.device)}; }};\n' if self.airplay_backend == "alsa" else ""
         config = self.runtime / "shairport.conf"
         config.write_text(
             f'general = {{ name = {config_string(name)}; '
-            f'output_backend = "{backend}"; }};\n'
+            f'output_backend = "{self.airplay_backend}"; }};\n'
             f'{output}'
             f'sessioncontrol = {{ run_this_before_play_begins = {start}; '
             f'run_this_after_play_ends = {end}; wait_for_completion = "yes"; }};\n',

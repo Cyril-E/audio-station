@@ -4,7 +4,7 @@ set -euo pipefail
 case "${1:-}" in
     --help|-h)
         printf '%s\n' 'Installation Audio Station pour Raspberry Pi OS' \
-            'Options  --alsa PÉRIPHÉRIQUE  --bluetooth  --desktop UTILISATEUR'
+            'Options  --alsa PÉRIPHÉRIQUE  --bluetooth  --airplay2  --desktop UTILISATEUR'
         exit 0 ;;
 esac
 
