@@ -4,7 +4,7 @@ Lecteur réseau pour les enceintes reliées à un Raspberry Pi. L’iPhone peut 
 
 | Source | Lecture |
 | --- | --- |
-| AirPlay | Récepteur Shairport Sync. Sélectionnez le nom AirPlay configuré depuis un iPhone, un iPad ou un Mac. |
+| AirPlay | Récepteur Shairport Sync pour iPhone, iPad et Mac. Avec AirPlay 2, l’iPhone peut diffuser sur le Pi et d’autres enceintes en même temps. [Configuration AirPlay 2](docs/installation.md#airplay-2-et-multiroom). |
 | Bluetooth | Récepteur audio A2DP pour les téléphones, tablettes et ordinateurs compatibles. Activez le mode Bluetooth depuis l’interface en mode Lite. |
 | Bibliothèque locale | Déposez vos fichiers audio depuis le navigateur pour les stocker et les écouter sur le Pi. |
 | Bibliothèque NAS | Ajoutez vos partages SMB ou NFS par adresse depuis les réglages. MPD indexe les fichiers pour la recherche et la lecture. |

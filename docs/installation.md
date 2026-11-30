@@ -46,9 +46,42 @@ Dans **Réglages**, renseignez séparément le nom de la pièce et les noms AirP
 
 Pour écouter avec AirPlay depuis un iPhone, ouvrez le Centre de contrôle, touchez l’icône AirPlay de la lecture et choisissez le nom configuré. Pour jumeler un appareil Bluetooth, ouvrez **Bluetooth** dans Audio Station, activez le mode et cliquez sur **Jumeler un appareil**. Sur l’iPhone, choisissez son nom dans **Réglages → Bluetooth** dans les deux minutes. Réglez le volume sur l’appareil qui diffuse. Quittez le mode Bluetooth dans Audio Station pour retrouver AirPlay et le lecteur réseau.
 
-Les paquets standard fournissent AirPlay classique. AirPlay 2 nécessite une compilation appropriée de Shairport Sync et le service NQPTP. Vous pouvez choisir ce binaire via `AUDIO_STATION_SHAIRPORT` dans `/etc/audio-station.env`. [Installation AirPlay 2 et NQPTP](https://github.com/mikebrady/shairport-sync/blob/master/BUILD.md).
+### AirPlay 2 et multiroom
 
-Avec un récepteur AirPlay 2 et NQPTP actifs, l’iPhone peut sélectionner la station avec d’autres enceintes AirPlay 2 sur le même réseau. Shairport Sync synchronise alors la lecture du son reçu. Pour valider une installation, sélectionnez le Pi et une deuxième enceinte depuis le centre de contrôle, puis vérifiez les deux pièces pendant la lecture, la pause et la reprise. Ce mode s’applique au son diffusé depuis l’appareil Apple. [Multiroom dans Shairport Sync](https://github.com/mikebrady/shairport-sync/blob/master/AIRPLAY2.md#what-works), [Sélection de plusieurs enceintes depuis l’iPhone](https://support.apple.com/fr-fr/105068).
+L’installation standard utilise AirPlay classique. En mode Lite, vous pouvez activer AirPlay 2 en installant une version adaptée de Shairport Sync et le service de synchronisation NQPTP. La diffusion simultanée depuis un iPhone vers le Pi et des HomePod a été validée avec Audio Station 1.7.1 sur un Raspberry Pi 3B sous Trixie 64 bits, équipé d’un HiFiBerry DAC+, avec Shairport Sync 5.6.3 et NQPTP 1.2.9. [Multiroom dans Shairport Sync](https://github.com/mikebrady/shairport-sync/blob/5.6.3/AIRPLAY2.md#what-works).
+
+Installez d’abord les dépendances de compilation indiquées pour Debian, dont `libplist-utils`, ainsi que `systemd-dev` sur Trixie. Suivez le guide Linux de NQPTP pour compiler et installer son service système à partir du tag `1.2.9`. Compilez ensuite Shairport Sync avec les commandes ci-dessous. Audio Station lance le récepteur avec la sortie audio sélectionnée dans ses réglages. [Dépendances de compilation](https://github.com/mikebrady/shairport-sync/blob/5.6.3/BUILD.md#2-get-tools-and-libraries), [Installation de NQPTP](https://github.com/mikebrady/nqptp/blob/1.2.9/README.md#build-and-install).
+
+```sh
+git clone --branch 5.6.3 --depth 1 https://github.com/mikebrady/shairport-sync.git
+cd shairport-sync
+autoreconf -fi
+./configure --prefix=/usr/local --sysconfdir=/etc --with-alsa --with-soxr \
+    --with-avahi --with-ssl=openssl --with-airplay-2
+make
+sudo install -D -m 0755 ./shairport-sync /usr/local/libexec/audio-station-airplay2/shairport-sync
+```
+
+Créez le dossier `/etc/systemd/system/audio-station.service.d` si nécessaire, puis ajoutez-y un fichier `91-airplay2.conf` avec le contenu suivant. Si `AUDIO_STATION_SHAIRPORT` est déjà défini dans `/etc/audio-station.env`, mettez aussi ce chemin à jour dans ce fichier.
+
+```ini
+[Unit]
+Wants=nqptp.service
+After=nqptp.service
+
+[Service]
+Environment=AUDIO_STATION_SHAIRPORT=/usr/local/libexec/audio-station-airplay2/shairport-sync
+```
+
+Arrêtez la lecture sur le Pi avant de démarrer NQPTP et de redémarrer Audio Station.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now nqptp.service
+sudo systemctl restart audio-station.service
+```
+
+Vérifiez que `nqptp.service` est actif avec `systemctl is-active nqptp.service` et que `avahi-browse -rt _airplay._tcp` affiche le nom AirPlay de la station sur le port TCP 7000. Sur l’iPhone relié au même réseau, lancez un morceau, puis sélectionnez le Pi et les autres enceintes dans **Centre de contrôle → AirPlay**. Vérifiez que les enceintes restent synchronisées pendant la lecture, la pause et la reprise. [Sélection de plusieurs enceintes depuis l’iPhone](https://support.apple.com/fr-ca/105068).
 
 ## Bibliothèque locale et file d’attente
 
