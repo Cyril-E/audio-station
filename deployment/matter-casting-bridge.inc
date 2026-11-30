@@ -20,6 +20,7 @@ int replyFd = -1;
 uint16_t contentAppVendor = 0;
 Strong<CastingPlayer> receiver;
 Strong<Endpoint> mediaEndpoint;
+LinuxCommissionableDataProvider receiverCodeProvider;
 bool awaitingPin = false;
 bool connecting = false;
 
@@ -132,10 +133,10 @@ void SubmitPin(const Json::Value & value)
     awaitingPin = false;
     LinuxDeviceOptions & options = LinuxDeviceOptions::GetInstance();
     options.payload.setUpPINCode = value.asUInt();
-    CHIP_ERROR error = InitCommissionableDataProvider(gSimpleAppCommissionableDataProvider, options);
+    CHIP_ERROR error = InitCommissionableDataProvider(receiverCodeProvider, options);
     options.payload.setUpPINCode = 0;
     if (error == CHIP_NO_ERROR)
-        error = CastingApp::GetInstance()->UpdateCommissionableDataProvider(&gSimpleAppCommissionableDataProvider);
+        error = CastingApp::GetInstance()->UpdateCommissionableDataProvider(&receiverCodeProvider);
     if (error == CHIP_NO_ERROR)
         error = receiver->ContinueConnecting();
     if (error != CHIP_NO_ERROR)

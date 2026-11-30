@@ -56,6 +56,12 @@ source.write_text(code, encoding="utf-8")
 PY
 
 cd -- "$example"
-gn gen out/audio-station --args='chip_casting_simplified=true chip_build_libshell=false chip_enable_ble=false is_debug=false symbol_level=0'
+gn_args=(
+    chip_casting_simplified=true chip_build_libshell=false
+    chip_enable_ble=false chip_enable_openthread=false chip_enable_wifi=false
+    matter_enable_tracing_support=false matter_log_json_payload_hex=false matter_log_json_payload_decode_full=false
+    is_debug=false symbol_level=0
+)
+gn gen out/audio-station --args="${gn_args[*]}"
 ninja -C out/audio-station -j "${MATTER_BUILD_JOBS:-2}" chip-tv-casting-app
 install -D -m 0755 out/audio-station/chip-tv-casting-app "$destination"

@@ -10,7 +10,7 @@ Audio Station détecte les lecteurs Matter sur le réseau local, s’associe en 
 
 ## Installer le moteur sur le Pi
 
-Installez les dépendances du SDK. La compilation prend du temps sur un Pi 3. On peut aussi compiler sur un Linux de la même architecture et installer le binaire sur le Pi avec les bibliothèques compatibles.
+Installez les dépendances du SDK. Prévoyez environ 8 Go d’espace libre pour les sources et les outils de compilation. La compilation prend du temps sur un Pi 3. On peut aussi compiler sur un Linux de la même architecture et installer le binaire sur le Pi avec les bibliothèques compatibles.
 
 ```sh
 sudo apt install git build-essential pkg-config libssl-dev libdbus-1-dev \
