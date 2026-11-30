@@ -10,7 +10,9 @@ Audio Station détecte les lecteurs Matter sur le réseau local, s’associe en 
 
 ## Installer le moteur sur le Pi
 
-Installez les dépendances du SDK. Utilisez Python 3.11 ou plus récent pour préparer le SDK et prévoyez environ 8 Go d’espace libre. La compilation prend du temps sur un Pi 3. On peut aussi compiler sur un Linux de la même architecture et installer le binaire sur le Pi avec les bibliothèques compatibles.
+Le paquet GitHub 1.10.0 fournit un moteur ARM64. L’installation et les mises à jour l’intègrent automatiquement quand les bibliothèques du Pi sont compatibles. Le moteur démarre à la demande depuis les réglages Matter Casting.
+
+Pour compiler votre propre moteur, utilisez Python 3.11 ou plus récent et prévoyez environ 8 Go d’espace libre. La compilation prend du temps sur un Pi 3. Vous pouvez aussi compiler sur un Linux de la même architecture. Une installation manuelle dans `/usr/local/libexec/audio-station` est prioritaire.
 
 ```sh
 sudo apt install git build-essential pkg-config libssl-dev libdbus-1-dev \

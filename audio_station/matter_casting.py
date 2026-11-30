@@ -3,6 +3,7 @@
 import contextlib
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -15,6 +16,7 @@ from .station import StationError
 
 SERVICE = "_matterd._udp"
 BINARY = "/usr/local/libexec/audio-station/matter-casting"
+BUNDLED_BINARY = Path(__file__).resolve().parent.parent / "libexec" / "matter-casting"
 INSTANCE = re.compile(r"[0-9A-Fa-f]{16}")
 TXT = re.compile(r'"((?:\\.|[^"\\])*)"')
 ERRORS = {
@@ -53,7 +55,10 @@ def discover_receivers(browser):
 class MatterCasting:
     def __init__(self, state):
         self.directory = state / "matter-casting" if state else None
-        self.binary = shutil.which(os.environ.get("AUDIO_STATION_MATTER_CASTING", BINARY)) if state else None
+        self.binary = None
+        if state:
+            override = os.environ.get("AUDIO_STATION_MATTER_CASTING")
+            self.binary = shutil.which(override) if override else shutil.which(BINARY) or shutil.which(str(BUNDLED_BINARY))
         self.browser = shutil.which("avahi-browse") if state else None
         self.lock = threading.Lock()
         self.process = None

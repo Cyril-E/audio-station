@@ -170,6 +170,16 @@ install -m 0644 "$project/deployment/build-ytcast.sh" "$staged/build-ytcast.sh"
 install -m 0644 "$project/deployment/build-owntone.sh" "$staged/build-owntone.sh"
 install -m 0644 "$project/deployment/build-matter-casting.sh" "$staged/build-matter-casting.sh"
 install -m 0644 "$project/deployment/matter-casting-bridge.inc" "$staged/matter-casting-bridge.inc"
+matter_bundle="$project/deployment/matter-casting-arm64"
+if [[ $(dpkg --print-architecture) == arm64 && -f $matter_bundle/matter-casting ]]; then
+    if /lib/ld-linux-aarch64.so.1 --list "$matter_bundle/matter-casting" >/dev/null 2>&1; then
+        install -D -m 0755 "$matter_bundle/matter-casting" "$staged/libexec/matter-casting"
+        install -d -m 0755 "$staged/licenses/matter-casting"
+        install -m 0644 "$matter_bundle"/*.txt "$staged/licenses/matter-casting/"
+    else
+        printf '%s\n' 'Le moteur Matter Casting fourni nécessite des bibliothèques plus récentes.' >&2
+    fi
+fi
 if [[ -n $desktop_user ]]; then
     install -m 0755 "$project/deployment/start-desktop" "$staged/start-desktop"
 fi
