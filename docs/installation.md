@@ -2,6 +2,8 @@
 
 Audio Station s’installe sur Raspberry Pi OS Bookworm ou Trixie. Il faut un accès au Terminal du Pi, un compte autorisé à utiliser `sudo` et une connexion Internet pendant l’installation. Le mode Lite convient à un lecteur sans écran. Le mode Desktop permet aussi d’ouvrir les services web dans Chromium sur le Pi.
 
+Audio Station peut aussi être hébergée dans un [conteneur Proxmox VE](proxmox.md).
+
 ## Installation en une ligne
 
 Exécutez cette commande dans le Terminal du Raspberry Pi. Le script télécharge la dernière version stable d’Audio Station, vérifie son empreinte SHA-256 et lance l’installation.
@@ -115,7 +117,7 @@ sudo systemctl restart audio-station
 
 En mode Desktop, redémarrez avec `systemctl --user restart audio-station-desktop`. Dans **Réglages → Sortie audio → Enceintes AirPlay 2**, cliquez sur **Détecter les enceintes**, cochez les destinations et cliquez sur **Utiliser les enceintes choisies**. Pour un premier essai, cochez un seul HomePod et lancez une radio. Le volume dans Audio Station règle le niveau du flux envoyé.
 
-**Revenir à la sortie du Pi** rend le son aux enceintes câblées. Au redémarrage d’Audio Station, le lecteur reprend la sortie du Pi. Si OwnTone s’arrête pendant l’écoute, la station met le lecteur en pause.
+**Retirer les enceintes sélectionnées** rétablit la sortie locale. Au redémarrage d’Audio Station, le lecteur reprend la sortie du Pi. Si OwnTone s’arrête pendant l’écoute, la station met le lecteur en pause.
 
 ## Matter Casting (bêta)
 

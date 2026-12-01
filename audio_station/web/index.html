@@ -308,7 +308,7 @@
         <h2>Sortie audio</h2>
         <dl><div><dt>Sortie configurée</dt><dd id="setting-output">—</dd></div></dl>
         <form class="fields" id="outputs-form">
-          <label><span class="stack-label">Sortie du Raspberry Pi</span><select name="device" id="audio-output" required disabled><option value="">Détection des sorties…</option></select></label>
+          <label><span class="stack-label">Sortie locale</span><select name="device" id="audio-output" required disabled><option value="">Détection des sorties…</option></select></label>
           <p class="settings-hint" id="outputs-status" role="status"></p>
           <div class="settings-actions">
             <button class="button primary" id="apply-output" type="submit" disabled>Utiliser cette sortie</button>
@@ -322,7 +322,7 @@
           <div class="settings-actions">
             <button class="button secondary" type="button" id="discover-airplay-output">Détecter les enceintes</button>
             <button class="button primary" type="submit" id="apply-airplay-output" disabled>Utiliser les enceintes choisies</button>
-            <button class="button secondary" type="button" id="clear-airplay-output" hidden>Revenir à la sortie du Pi</button>
+            <button class="button secondary" type="button" id="clear-airplay-output" hidden>Retirer les enceintes sélectionnées</button>
           </div>
         </form>
         <div class="matter-output fields" id="matter-output" hidden>

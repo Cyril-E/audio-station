@@ -5,11 +5,13 @@ usage() {
     cat <<'TXT'
 sudo bash deployment/install.sh [--alsa PÉRIPHÉRIQUE] [--bluetooth] [--airplay2]
 sudo bash deployment/install.sh --desktop UTILISATEUR [--airplay2]
+sudo bash deployment/install.sh --lxc [--alsa PÉRIPHÉRIQUE]
 
 Sans option, Audio Station est installé en service système avec ALSA.
 Avec --desktop, il démarre à l’ouverture du bureau de l’utilisateur et utilise sa sortie audio.
 Avec --bluetooth en mode Lite, il installe le récepteur audio Bluetooth.
 Avec --airplay2, il installe le récepteur et le service de synchronisation AirPlay 2.
+Avec --lxc, il installe Audio Station dans un conteneur Debian 13 avec OwnTone.
 Les réglages matériels et réseau sont dans /etc/audio-station.env.
 TXT
 }
@@ -18,6 +20,7 @@ desktop_user=
 alsa_device=
 bluetooth=0
 airplay2=0
+lxc=0
 while (($#)); do
     case "$1" in
         --help|-h) usage; exit 0 ;;
@@ -29,6 +32,7 @@ while (($#)); do
             alsa_device=$2 ;;
         --bluetooth) bluetooth=1; shift; continue ;;
         --airplay2) airplay2=1; shift; continue ;;
+        --lxc) lxc=1; shift; continue ;;
         *) usage; exit 2 ;;
     esac
     shift 2
@@ -37,9 +41,22 @@ if [[ -n $desktop_user ]] && { [[ -n $alsa_device ]] || ((bluetooth)); }; then
     usage
     exit 2
 fi
+if ((lxc)) && { [[ -n $desktop_user ]] || ((bluetooth)); }; then
+    usage
+    exit 2
+fi
 if [[ $EUID != 0 ]] || ! command -v apt-get >/dev/null || ! command -v systemctl >/dev/null; then
-    echo "Lancez cet installateur avec sudo sur Raspberry Pi OS." >&2
+    echo "Lancez cet installateur avec sudo sur Raspberry Pi OS ou dans le conteneur Debian." >&2
     exit 1
+fi
+architecture=$(dpkg --print-architecture)
+if ((lxc)); then
+    if [[ $(systemd-detect-virt --container) != lxc ]] ||
+       ! grep -qx 'ID=debian' /etc/os-release || ! grep -qx 'VERSION_CODENAME=trixie' /etc/os-release ||
+       [[ $architecture != amd64 && $architecture != arm64 ]]; then
+        echo "Utilisez --lxc à l’intérieur d’un conteneur LXC Debian 13 amd64 ou arm64." >&2
+        exit 1
+    fi
 fi
 exec 9>>/run/audio-station-install.lock
 if ! flock -n 9; then
@@ -68,6 +85,9 @@ if [[ ! $version =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5
 fi
 mode=${desktop_user:+desktop:$desktop_user}
 mode=${mode:-lite}
+if ((lxc)); then
+    mode=lxc
+fi
 if [[ -f $mode_file && $(cat "$mode_file") != "$mode" ]]; then
     echo "Une installation Audio Station utilise déjà un autre mode. Voir le guide de migration dans le README." >&2
     exit 1
@@ -96,10 +116,12 @@ packages=(python3 python3-cryptography mpd shairport-sync avahi-daemon avahi-uti
 if [[ -n $desktop_user ]]; then
     packages+=(chromium pulseaudio-utils)
 fi
+if ((lxc)); then
+    packages+=(ca-certificates curl)
+fi
 if ((bluetooth)); then
     packages+=(bluez bluez-alsa-utils rfkill python3-dbus python3-gi)
 fi
-architecture=$(dpkg --print-architecture)
 owntone_bundle="$project/deployment/owntone-arm64"
 owntone_runtime=(libavformat61 libavcodec61 libavutil59 libavfilter10 libgpg-error0 libgcrypt20
                  libplist-2.0-4 libjson-c5 libevent-pthreads-2.1-7t64 libevent-2.1-7t64 libxml2
@@ -108,6 +130,11 @@ owntone_runtime=(libavformat61 libavcodec61 libavutil59 libavfilter10 libgpg-err
 owntone_available=0
 apt-get update
 apt-get install -y "${packages[@]}"
+for unit in "${units[@]}"; do
+    if [[ $(systemctl show -P LoadState "$unit") == loaded ]]; then
+        systemctl disable --now "$unit"
+    fi
+done
 if [[ $architecture == arm64 && -f $owntone_bundle/owntone && -f $owntone_bundle/owntone-sqlext.so ]]; then
     if apt-get --simulate install --no-upgrade "${owntone_runtime[@]}" >/dev/null 2>&1; then
         apt-get install -y --no-upgrade "${owntone_runtime[@]}"
@@ -116,11 +143,6 @@ if [[ $architecture == arm64 && -f $owntone_bundle/owntone && -f $owntone_bundle
         printf '%s\n' 'Le moteur OwnTone fourni nécessite les bibliothèques de Raspberry Pi OS Trixie.' >&2
     fi
 fi
-for unit in "${units[@]}"; do
-    if [[ $(systemctl show -P LoadState "$unit") == loaded ]]; then
-        systemctl disable --now "$unit"
-    fi
-done
 systemctl enable --now avahi-daemon.service
 
 if ((bluetooth)); then
@@ -135,10 +157,15 @@ if ((bluetooth)); then
     systemctl enable bluealsa.service
 fi
 
+if [[ -z $desktop_user ]] && ! id audio-station >/dev/null 2>&1; then
+    useradd --system --user-group --home-dir /var/lib/audio-station --shell /usr/sbin/nologin audio-station
+fi
+
 # Prepare a complete tree before replacing the installed application.
 build_dir=$(mktemp -d /opt/.audio-station.XXXXXX)
 staged="$build_dir/app"
 previous="$build_dir/previous"
+owntone_work=
 switching=0
 airplay2_selected=0
 airplay2_new_unit=0
@@ -165,6 +192,9 @@ cleanup() {
                 systemctl restart audio-station.service || true
             fi
         fi
+    fi
+    if [[ -n $owntone_work ]]; then
+        rm -rf -- "$owntone_work"
     fi
     rm -rf -- "$build_dir"
     exit "$result"
@@ -206,6 +236,31 @@ if ((owntone_available)); then
         printf '%s\n' 'Les bibliothèques installées sont incompatibles avec le moteur OwnTone fourni.' >&2
     fi
 fi
+if ((lxc)) && [[ ! -x $staged/libexec/owntone/sbin/owntone &&
+                 ! -x /usr/local/libexec/audio-station/owntone/sbin/owntone ]]; then
+    owntone_files="$install_dir/libexec/owntone"
+    loader=/lib64/ld-linux-x86-64.so.2
+    if [[ $architecture == arm64 ]]; then
+        loader=/lib/ld-linux-aarch64.so.1
+    fi
+    if ! { [[ -x $owntone_files/sbin/owntone && -f $owntone_files/lib/owntone/owntone-sqlext.so ]] &&
+           cmp -s "$project/deployment/build-owntone.sh" "$install_dir/build-owntone.sh" &&
+           "$loader" --list "$owntone_files/sbin/owntone" >/dev/null 2>&1 &&
+           "$loader" --list "$owntone_files/lib/owntone/owntone-sqlext.so" >/dev/null 2>&1; }; then
+        apt-get install -y --no-install-recommends build-essential pkg-config xz-utils libconfuse-dev \
+            libunistring-dev libsqlite3-dev libavcodec-dev libavformat-dev libavfilter-dev libavutil-dev \
+            libswscale-dev libasound2-dev libxml2-dev libgcrypt20-dev libavahi-client-dev zlib1g-dev \
+            libevent-dev libplist-dev libsodium-dev libjson-c-dev libcurl4-openssl-dev libprotobuf-c-dev uuid-dev libmount-dev
+        owntone_work=$(mktemp -d /var/tmp/audio-station-owntone.XXXXXX)
+        install -m 0644 "$project/deployment/build-owntone.sh" "$owntone_work/build-owntone.sh"
+        chown audio-station:audio-station "$owntone_work"
+        owntone_files="$owntone_work/engine"
+        runuser -u audio-station -- env "HOME=$owntone_work" "TMPDIR=$owntone_work" \
+            bash "$owntone_work/build-owntone.sh" "$owntone_files"
+    fi
+    install -D -m 0755 "$owntone_files/sbin/owntone" "$staged/libexec/owntone/sbin/owntone"
+    install -D -m 0644 "$owntone_files/lib/owntone/owntone-sqlext.so" "$staged/libexec/owntone/lib/owntone/owntone-sqlext.so"
+fi
 if [[ -n $desktop_user ]]; then
     install -m 0755 "$project/deployment/start-desktop" "$staged/start-desktop"
 fi
@@ -215,16 +270,27 @@ fi
 )
 
 if [[ ! -f /etc/audio-station.env ]]; then
+    default_name=Cuisine
+    if ((lxc)); then
+        default_name='Audio Station'
+    fi
     cat > /etc/audio-station.env <<ENV
-AUDIO_STATION_NAME=Cuisine
+AUDIO_STATION_NAME="$default_name"
 AUDIO_STATION_PORT=8080
 AUDIO_STATION_ALSA=${alsa_device:-default}
 AUDIO_STATION_MUSIC=/srv/audio-station/music
 ENV
+    if ((lxc)) && [[ -z $alsa_device ]]; then
+        printf '%s\n' 'AUDIO_STATION_AUDIO_BACKEND=null' >> /etc/audio-station.env
+    fi
     chmod 0644 /etc/audio-station.env
 elif [[ -n $alsa_device ]]; then
     sed -i '/^AUDIO_STATION_ALSA=/d' /etc/audio-station.env
     printf 'AUDIO_STATION_ALSA=%s\n' "$alsa_device" >> /etc/audio-station.env
+    if ((lxc)); then
+        sed -i '/^[[:space:]]*AUDIO_STATION_AUDIO_BACKEND[[:space:]]*=/d' /etc/audio-station.env
+        printf '%s\n' 'AUDIO_STATION_AUDIO_BACKEND=alsa' >> /etc/audio-station.env
+    fi
 fi
 if ((bluetooth)); then
     sed -i '/^[[:space:]]*AUDIO_STATION_BLUETOOTH[[:space:]]*=/d' /etc/audio-station.env
@@ -234,9 +300,6 @@ if [[ ! -d /srv/audio-station/music ]]; then
     install -d -m 0755 /srv/audio-station/music
 fi
 
-if [[ -z $desktop_user ]] && ! id audio-station >/dev/null 2>&1; then
-    useradd --system --user-group --home-dir /var/lib/audio-station --shell /usr/sbin/nologin audio-station
-fi
 imports=/srv/audio-station/music/audio-station-imports
 case $(findmnt --noheadings --output FSTYPE --target /srv/audio-station/music) in
     autofs|cifs|smb3|nfs|nfs4|9p|ceph|fuse.glusterfs|fuse.sshfs) ;;

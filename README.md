@@ -1,6 +1,6 @@
 # Audio Station
 
-Lecteur réseau pour les enceintes reliées à un Raspberry Pi. L’iPhone peut diffuser vers le Pi par AirPlay. Pour le NAS et les podcasts publics, le Raspberry Pi lit le son directement et continue lorsque vous fermez l’interface web.
+Lecteur réseau pour Raspberry Pi et conteneur Proxmox VE. Audio Station lit les radios, les podcasts et la bibliothèque indépendamment de l’interface web. Elle peut envoyer la lecture vers des enceintes AirPlay 2 ou vers une sortie audio locale.
 
 | Source | Lecture |
 | --- | --- |
@@ -32,6 +32,10 @@ curl -fsSL https://raw.githubusercontent.com/Cyril-E/audio-station/main/deployme
 ```
 
 Le compte initial est `station`. Le mot de passe de démarrage est généré pour chaque Pi et doit être remplacé lors de la première connexion. Le guide décrit les variantes Bluetooth et Desktop, la sélection de la sortie audio, le montage du NAS et les mises à jour. [Guide d’installation](docs/installation.md), [versions publiées](https://github.com/Cyril-E/audio-station/releases).
+
+## Installation sur Proxmox VE
+
+Depuis la racine du dépôt ou d’un paquet extrait sur le nœud Proxmox, lancez `bash deployment/proxmox.sh` en tant que root. Le script prépare un conteneur Debian 13 non privilégié sur `amd64` ou `arm64` et installe OwnTone pour la sortie AirPlay 2. [Guide Proxmox](docs/proxmox.md).
 
 Le serveur MCP permet à un agent IA du réseau local de rechercher des morceaux, de lancer un album et de piloter la lecture. [Connexion d’un agent MCP](docs/installation.md#pilotage-par-un-agent-ia).
 
