@@ -622,8 +622,13 @@ def _options():
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--desktop", action="store_true")
     parser.add_argument("--bluetooth", action="store_true", default=os.environ.get("AUDIO_STATION_BLUETOOTH") == "1")
-    parser.add_argument("--audio-backend", choices=("alsa", "pulse", "null"))
-    return parser.parse_args()
+    audio_backends = ("alsa", "pulse", "null")
+    parser.add_argument("--audio-backend", choices=audio_backends,
+                        default=os.environ.get("AUDIO_STATION_AUDIO_BACKEND"))
+    args = parser.parse_args()
+    if args.audio_backend is not None and args.audio_backend not in audio_backends:
+        parser.error("AUDIO_STATION_AUDIO_BACKEND doit valoir alsa, pulse ou null.")
+    return args
 
 
 def main():

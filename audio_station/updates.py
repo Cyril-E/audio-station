@@ -205,8 +205,8 @@ def _extract(archive, project, release):
 def _installation():
     try:
         mode = MODE_FILE.read_text(encoding="utf-8").strip()
-        if mode == "lite":
-            return pwd.getpwnam("audio-station").pw_uid, []
+        if mode in {"lite", "lxc"}:
+            return pwd.getpwnam("audio-station").pw_uid, ["--lxc"] if mode == "lxc" else []
         if mode.startswith("desktop:"):
             user = mode.removeprefix("desktop:")
             account = pwd.getpwnam(user)
@@ -254,7 +254,7 @@ def update_status(state_dir, *, demo=False):
     latest = release.version if release else None
     available = bool(latest and _version(latest) > _version(current_version()))
     if available and not can_install:
-        message = "Installez la nouvelle version avec la commande GitHub sur le Pi."
+        message = "Installez la nouvelle version avec la commande GitHub sur la station."
     return {"version": current_version(), "latest": latest, "available": available,
             "canInstall": can_install, "status": status, "message": message or network_error}
 

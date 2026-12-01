@@ -347,6 +347,7 @@ async function logout() {
 
 function renderOutputs() {
   const select = $("#audio-output");
+  $("#outputs-form").hidden = state?.localAudio === false;
   select.disabled = !outputInfo?.available || !outputInfo.outputs.length || outputBusy;
   $("#apply-output").disabled = select.disabled || !select.value ||
     (select.value === outputInfo.current && !state?.airplayOutput?.selected.length);
@@ -413,7 +414,7 @@ function renderAirplayOutput() {
       : locked ? "La sortie AirPlay 2 est disponible pour le lecteur Audio Station."
       : output.ready ? choices.length ? "Choisissez une ou plusieurs enceintes." : "Aucune enceinte AirPlay 2 détectée."
         : "Lancez la recherche des enceintes sur le réseau."
-    : "Installez OwnTone sur le Pi pour utiliser une sortie AirPlay 2.");
+    : "Installez OwnTone sur la station pour utiliser une sortie AirPlay 2.");
   text("#airplay-output-status", status);
   $("#discover-airplay-output").hidden = !output.available;
   $("#discover-airplay-output").disabled = airplayOutputBusy || output.starting;
@@ -870,12 +871,15 @@ function render() {
   const ytcast = state.ytcast?.active;
   const airplayName = state.airplayName ?? state.name;
   const airplayAdvertisedName = state.airplayAdvertisedName || airplayName;
-  text("#airplay-card-status", !state.airplayEnabled ? "Désactivé" : bluetooth ? "Suspendu pendant le Bluetooth" :
+  const localAudio = state.localAudio !== false;
+  text("#airplay-card-status", !localAudio ? "Sortie locale requise" :
+    !state.airplayEnabled ? "Désactivé" : bluetooth ? "Suspendu pendant le Bluetooth" :
     ytcast ? "Suspendu pendant YouTube Cast" :
     state.airplayAvailable ? "Prêt à recevoir" : "Récepteur indisponible");
   text("#library-card-status", state.indexing ? "Indexation en cours" :
     state.libraryCount ? `${state.libraryCount} titre${state.libraryCount > 1 ? "s" : ""} indexé${state.libraryCount > 1 ? "s" : ""}` : "Bibliothèque audio");
-  text("#airplay-detail", !state.airplayEnabled
+  text("#airplay-detail", !localAudio ? "La réception AirPlay nécessite une sortie audio locale."
+    : !state.airplayEnabled
     ? "Activez le récepteur dans les réglages de la station."
     : bluetooth ? "Quittez le mode Bluetooth pour écouter avec AirPlay."
     : ytcast ? "Quittez YouTube Cast pour écouter avec AirPlay."
@@ -888,6 +892,7 @@ function render() {
   text("#setting-output", state.airplayOutput?.selected.length ? speakerNames.join(", ") || "AirPlay 2" : state.device);
   text("#setting-music", state.musicDirectory);
   text("#setting-engine", state.mpdAvailable ? "Disponible" : "Indisponible");
+  $("#settings-form").elements.airplayEnabled.disabled = !localAudio;
   if (!settingsDirty) {
     const fields = $("#settings-form").elements;
     fields.name.value = state.name;

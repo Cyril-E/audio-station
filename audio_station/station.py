@@ -157,7 +157,8 @@ class Station:
         self._airplay_output_initialized = False
         self.ytcast = YtcastReceiver(state, runtime, self.mpd_binary)
         self.ytcast_resume_on_failure = False
-        self.airplay_binary = shutil.which(os.environ.get("AUDIO_STATION_SHAIRPORT", "shairport-sync"))
+        self.airplay_binary = (shutil.which(os.environ.get("AUDIO_STATION_SHAIRPORT", "shairport-sync"))
+                               if self.backend != "null" else None)
         self.browser_binary = None
         if desktop and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
             self.browser_binary = shutil.which("chromium") or shutil.which("chromium-browser")
@@ -488,9 +489,14 @@ class Station:
         elif self.external:
             source, playback, current = "web", "external", None
         volume = int(status.get("volume", -1))
+        device = self.device
+        if self.backend == "null":
+            device = "Aucune sortie locale"
+        elif self.backend == "pulse" and self.device == "default":
+            device = "Sortie du bureau"
         return {
             **self.preferences,
-            "demo": False, "device": "Sortie du bureau" if self.backend == "pulse" and self.device == "default" else self.device,
+            "demo": False, "device": device, "localAudio": self.backend != "null",
             "musicDirectory": str(self.music), "mpdAvailable": mpd_available, "desktop": bool(self.browser_binary),
             "airplayAvailable": airplay_available, "airplayMode": self.airplay_mode,
             "airplayAdvertisedName": self.airplay_name if airplay_available else None,
@@ -816,14 +822,15 @@ class Station:
 
     def outputs(self):
         with self.lock:
+            if self.backend == "null":
+                return {"available": False, "current": None, "outputs": [],
+                        "error": "Aucune sortie locale. Sélectionnez une enceinte AirPlay 2."}
             error = ""
             try:
                 if self.backend == "alsa":
                     choices = alsa_outputs()
-                elif self.backend == "pulse":
-                    choices = pulse_outputs()
                 else:
-                    raise OutputDiscoveryError("La sélection des sorties est indisponible sur cette station.")
+                    choices = pulse_outputs()
             except OutputDiscoveryError as cause:
                 choices, error = {}, str(cause)
             if self.initial_device not in choices and self.backend == "alsa":
