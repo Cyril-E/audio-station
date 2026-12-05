@@ -245,6 +245,22 @@ La version est affichée dans le cadre de la station en bas de la barre latéral
 
 Vous pouvez aussi relancer la commande d’installation GitHub avec le mode correspondant à l’installation. [Versions publiées](https://github.com/Cyril-E/audio-station/releases).
 
+### Lancer une mise à jour par SSH
+
+Sur Raspberry Pi Lite ou dans un conteneur LXC, la commande suivante demande au service de mise à jour d’installer la dernière version stable publiée sur GitHub.
+
+```sh
+sudo -u audio-station /opt/audio-station/map-station-update
+```
+
+Pour autoriser cette seule commande sans saisie de mot de passe, ouvrez `sudo visudo -f /etc/sudoers.d/map-station-update` et ajoutez la règle suivante en remplaçant `mon_compte` par le compte SSH autorisé.
+
+```sudoers
+mon_compte ALL=(audio-station) NOPASSWD: NOSETENV: /opt/audio-station/map-station-update ""
+```
+
+La commande s’exécute avec le compte du service, sans argument. Elle utilise la même vérification de la publication et du paquet que le bouton de mise à jour. La règle se retire en supprimant ce fichier dédié avec les droits d’administration.
+
 ## Exploitation
 
 - En mode Lite, redémarrez la station avec `sudo systemctl restart audio-station`. Consultez les journaux avec `journalctl -u audio-station -n 60`.
