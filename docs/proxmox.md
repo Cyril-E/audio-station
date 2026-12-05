@@ -95,4 +95,6 @@ pct exec "$ctid" -- sh -c 'echo AUDIO_STATION_BLUETOOTH_RELAY=/var/lib/map-stati
 pct reboot "$ctid"
 ```
 
-Choisissez une sortie autorisée dans les réglages. Ouvrez ensuite **Bluetooth**, activez le récepteur et ouvrez le jumelage. Sur le téléphone, sélectionnez le nom Bluetooth configuré dans MAP Station. La mise à jour de MAP Station dans le conteneur conserve la configuration du relais. Pour appliquer une mise à jour du relais sur l’hôte, recopiez les trois modules Python et les unités depuis le nouveau paquet, rechargez systemd et redémarrez `map-station-bluetooth.service`.
+Choisissez une sortie autorisée dans les réglages, puis cliquez sur **Jumeler un appareil** dans la carte **Bluetooth**. Sur le téléphone, sélectionnez le nom Bluetooth configuré dans MAP Station. La fenêtre **Bluetooth** permet aussi de vérifier les connexions et d’oublier un appareil jumelé.
+
+La mise à jour de MAP Station dans le conteneur conserve la configuration du relais. Pour appliquer une mise à jour du relais sur l’hôte, recopiez les trois modules Python et les unités depuis le nouveau paquet, rechargez systemd et redémarrez `map-station-bluetooth.service`. La liste et la suppression des appareils jumelés nécessitent un relais qui prend en charge ces commandes.

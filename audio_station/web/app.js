@@ -125,6 +125,10 @@ let changingBluetooth = false;
 let changingYtcast = false;
 let ytcastError = "";
 let bluetoothError = "";
+let bluetoothDevicesReading = false;
+let bluetoothDeviceRemoving = false;
+let bluetoothDevicesRevision = 0;
+let bluetoothDevicesSignature = null;
 let libraryVersion = 0;
 let podcastVersion = 0;
 let library = { path: "", query: "", offset: 0, rows: [], directories: [] };
@@ -251,6 +255,10 @@ function applySession(result) {
     resetPlayerApi();
     resetSmbShare();
     $("#player-api-devices").replaceChildren();
+    bluetoothDevicesRevision++;
+    bluetoothDevicesSignature = null;
+    $("#bluetooth-devices").replaceChildren();
+    text("#bluetooth-devices-status", "");
     $("#station-peers").replaceChildren();
     shareRevision++;
     renderShareStatus({ status: "idle", available: false });
@@ -874,6 +882,7 @@ function renderBluetooth() {
   const { available, active, pairing } = bluetooth;
   const name = bluetooth.name || state?.bluetoothName;
   const label = name ? `« ${name} »` : "la station";
+  const blocked = !active && isRemoteSource(state?.source);
   let description = "Vérification du récepteur…";
   if (state) {
     description = "Le récepteur Bluetooth est indisponible sur cette station.";
@@ -881,19 +890,28 @@ function renderBluetooth() {
       description = `La station est visible pendant la fenêtre de jumelage de deux minutes. Dans Réglages > Bluetooth sur l’iPhone, sélectionnez ${label}. Sur un autre appareil, ouvrez ses réglages Bluetooth.`;
     } else if (active) {
       description = `Reconnectez-vous à ${label} dans les réglages Bluetooth de votre appareil, ou lancez le jumelage pour un nouvel appareil.`;
+    } else if (available && blocked) {
+      description = state.source === "airplay"
+        ? "Déconnectez la station dans AirPlay pour activer le Bluetooth."
+        : "Terminez la diffusion en cours pour activer le Bluetooth.";
     } else if (available) {
-      description = "Activez le Bluetooth pour utiliser les enceintes depuis votre appareil. La station réserve alors sa sortie audio au Bluetooth jusqu’à la fin de ce mode.";
+      description = `Ouvrez le jumelage pour un nouvel appareil ou activez le Bluetooth pour reconnecter un appareil à ${label}.`;
     }
   }
   const detail = $("#bluetooth-detail");
   if (detail.textContent !== description) detail.textContent = description;
   text("#bluetooth-card-status", !state ? "Vérification…" : pairing ? "Jumelage ouvert" :
-    active ? "Mode actif" : available ? "Récepteur audio" : "Indisponible");
+    active ? "Mode actif" : !available ? "Indisponible" : blocked ? "Diffusion en cours" : "Récepteur audio");
   $("#bluetooth-card").classList.toggle("is-active", Boolean(active));
+  const shortcut = $("#pair-bluetooth");
+  shortcut.hidden = !available;
+  shortcut.disabled = changingBluetooth || !available || blocked || pairing;
+  $("#bluetooth-devices-panel").hidden = !available || state?.demo === true;
+  const dialog = $("#bluetooth-dialog");
   for (const action of ["enable", "disable", "pair"]) {
-    const button = $(`[data-bluetooth="${action}"]`);
-    button.hidden = action === "enable" ? Boolean(active) : !active;
-    button.disabled = changingBluetooth || (action === "enable" && (!available || isRemoteSource(state?.source))) ||
+    const button = dialog.querySelector(`[data-bluetooth="${action}"]`);
+    button.hidden = (action === "enable" && Boolean(active)) || (action === "disable" && !active);
+    button.disabled = changingBluetooth || (action !== "disable" && (!available || blocked)) ||
       (action === "pair" && pairing);
   }
   const error = $("#bluetooth-error");
@@ -902,6 +920,75 @@ function renderBluetooth() {
   error.hidden = !message;
   const locked = isRemoteSource(state?.source);
   $$("#library [data-mode=play], #podcasts [data-mode=play]").forEach((button) => { button.disabled = locked; });
+}
+
+function displayBluetoothDevices(devices) {
+  const signature = JSON.stringify(devices);
+  if (signature === bluetoothDevicesSignature) return;
+  bluetoothDevicesSignature = signature;
+  const list = $("#bluetooth-devices");
+  const focusedAddress = list.contains(document.activeElement) ? document.activeElement.dataset.address : null;
+  list.replaceChildren(...devices.map(({ name, address, connected }) => {
+    const row = document.createElement("li");
+    const info = document.createElement("div");
+    const label = document.createElement("strong");
+    label.textContent = name;
+    const detail = document.createElement("small");
+    detail.textContent = `${connected ? "Connecté" : "Déconnecté"} · ${address}`;
+    info.append(label, detail);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button secondary";
+    button.textContent = "Oublier";
+    button.dataset.address = address;
+    button.setAttribute("aria-label", `Oublier ${name} (${address})`);
+    button.disabled = bluetoothDeviceRemoving;
+    button.addEventListener("click", () => {
+      if (window.confirm(`Oublier « ${name} » ? Vous devrez le jumeler à nouveau.`)) loadBluetoothDevices(address);
+    });
+    row.append(info, button);
+    return row;
+  }));
+  if (focusedAddress && !bluetoothDeviceRemoving) {
+    const buttons = $$("#bluetooth-devices button");
+    const focus = buttons.find((button) => button.dataset.address === focusedAddress) ||
+      buttons[0] || $("#bluetooth-dialog [data-dismiss]");
+    focus.focus();
+  }
+}
+
+async function loadBluetoothDevices(address) {
+  const dialog = $("#bluetooth-dialog");
+  if (!dialog.open || !canUseStation() || $("#bluetooth-devices-panel").hidden) return;
+  const removing = address !== undefined;
+  if (bluetoothDeviceRemoving || (!removing && bluetoothDevicesReading)) return;
+  const request = ++bluetoothDevicesRevision;
+  if (removing) {
+    bluetoothDeviceRemoving = true;
+    $$("#bluetooth-devices button").forEach((button) => { button.disabled = true; });
+  } else {
+    bluetoothDevicesReading = true;
+  }
+  try {
+    const { devices } = await api("/api/bluetooth/devices", removing ? { address } : undefined);
+    if (request !== bluetoothDevicesRevision || !canUseStation()) return;
+    displayBluetoothDevices(devices);
+    const status = $("#bluetooth-devices-status");
+    const message = devices.length ? "" : "Aucun appareil jumelé.";
+    if (status.textContent !== message) status.textContent = message;
+  } catch (error) {
+    if (request === bluetoothDevicesRevision && canUseStation()) text("#bluetooth-devices-status", error.message);
+  } finally {
+    if (removing) {
+      bluetoothDeviceRemoving = false;
+      $$("#bluetooth-devices button").forEach((button) => { button.disabled = false; });
+      if (dialog.open && !dialog.contains(document.activeElement)) {
+        ($("#bluetooth-devices button") || dialog.querySelector("[data-dismiss]")).focus();
+      }
+    } else {
+      bluetoothDevicesReading = false;
+    }
+  }
 }
 
 function renderYtcast() {
@@ -1029,6 +1116,7 @@ async function change(path, payload, message, onError = (error) => toast(error.m
 const player = (action, value, message) => change("/api/player", { action, value }, message);
 
 async function changeBluetooth(action) {
+  if (changingBluetooth) return;
   changingBluetooth = true;
   bluetoothError = "";
   renderBluetooth();
@@ -2127,6 +2215,7 @@ document.addEventListener("click", (event) => {
       renderYtcast();
     }
     $(`#${data.dialog}-dialog`).showModal();
+    if (data.dialog === "bluetooth") loadBluetoothDevices();
   }
   if (data.bluetooth) changeBluetooth(data.bluetooth);
   if (data.ytcast) changeYtcast(data.ytcast);
@@ -2465,6 +2554,7 @@ renderAppearance();
 buildServices();
 checkSession();
 setInterval(refresh, 1800);
+setInterval(loadBluetoothDevices, 3000);
 setInterval(() => {
   if (canUseStation() && (updateInProgress() || !session.demo && performance.now() - lastUpdateCheck >= updateCheckInterval)) {
     inspectUpdate();

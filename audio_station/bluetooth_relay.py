@@ -17,12 +17,13 @@ from .bluetooth import BluetoothError, BluetoothReceiver
 
 LOG = logging.getLogger(__name__)
 MAX_MESSAGE = 4096
+MAX_RESPONSE = 512 * 1024
 IDLE_TIMEOUT = 30
 
 
-def _read(stream):
-    line = stream.readline(MAX_MESSAGE + 1)
-    if not line.endswith(b"\n") or len(line) > MAX_MESSAGE:
+def _read(stream, limit=MAX_MESSAGE):
+    line = stream.readline(limit + 1)
+    if not line.endswith(b"\n") or len(line) > limit:
         raise ValueError("Message Bluetooth invalide.")
     data = json.loads(line)
     if not isinstance(data, dict):
@@ -40,19 +41,19 @@ class BluetoothRelay:
         self.device = device
         self.path = path
 
-    def _call(self, action, **data):
+    def _call(self, action, field="status", **data):
         try:
             with socket.socket(socket.AF_UNIX) as connection:
                 connection.settimeout(12 if action != "status" else 1)
                 connection.connect(self.path)
                 with connection.makefile("rwb") as stream:
                     _send(stream, {"action": action, "device": self.device, **data})
-                    result = _read(stream)
+                    result = _read(stream, MAX_RESPONSE)
         except (OSError, ValueError, RecursionError) as error:
             raise BluetoothError("Le relais Bluetooth de l’hôte est indisponible.") from error
-        if "status" not in result:
+        if field not in result:
             raise BluetoothError(result.get("error", "Réponse du relais Bluetooth invalide."))
-        return result["status"]
+        return result[field]
 
     def status(self):
         try:
@@ -69,9 +70,14 @@ class BluetoothRelay:
     def stop(self):
         self._call("stop")
 
+    def devices(self, *, forget=None):
+        return self._call("devices", field="devices", forget=forget)
+
 
 def _dispatch(receiver, outputs, data):
     action, device = data.get("action"), data.get("device")
+    if action == "devices":
+        return {"devices": receiver.devices(forget=data.get("forget"))}
     supported = isinstance(device, str) and device in outputs
     if action == "stop":
         receiver.stop()
@@ -91,7 +97,7 @@ def _dispatch(receiver, outputs, data):
     status = receiver.status()
     if not supported:
         status.update(available=False, error="Le relais Bluetooth ne dessert pas cette sortie audio.")
-    return status
+    return {"status": status}
 
 
 def _handle(connection, receiver, uid, outputs):
@@ -103,11 +109,11 @@ def _handle(connection, receiver, uid, outputs):
     try:
         with connection.makefile("rwb") as stream:
             try:
-                status = _dispatch(receiver, outputs, _read(stream))
+                result = _dispatch(receiver, outputs, _read(stream))
             except (ValueError, RecursionError) as error:
                 _send(stream, {"error": str(error) if isinstance(error, BluetoothError) else "Commande Bluetooth invalide."})
                 return False
-            _send(stream, {"status": status})
+            _send(stream, result)
             return True
     except OSError:
         return False
