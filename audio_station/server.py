@@ -125,7 +125,7 @@ class Request(BaseHTTPRequestHandler):
     def _auth_status(self, token=None):
         auth = self.server.auth
         if auth is None:
-            return {"authenticated": True, "passwordChangeRequired": False,
+            return {"authenticated": True, "passwordChangeRequired": False, "setupRequired": False,
                     "remember": False, "demo": True, "username": USERNAME}
         if token is None:
             token = session_token(self.headers.get("Cookie", ""))
@@ -138,12 +138,8 @@ class Request(BaseHTTPRequestHandler):
                 "podcastRevision": self.server.podcast_library.revision}
 
     def _authorize(self):
-        status = self._auth_status()
-        if not status["authenticated"]:
+        if not self._auth_status()["authenticated"]:
             raise AuthError("Connectez-vous à la station.", 401, "authentication_required")
-        if status["passwordChangeRequired"]:
-            raise AuthError("Modifiez le mot de passe initial pour utiliser la station.",
-                            403, "password_change_required")
 
     def _auth_action(self, path, data):
         auth = self.server.auth
@@ -151,8 +147,15 @@ class Request(BaseHTTPRequestHandler):
             raise AuthError("Le compte n’est pas utilisé dans l’aperçu local.", 403, "auth_disabled")
         token = session_token(self.headers.get("Cookie", ""))
         peer = self.client_address[0]
-        if path == "/api/auth/login":
+        if path == "/api/auth/setup":
+            if not local_address(peer):
+                raise AuthError("La création du compte est réservée au réseau local.", 403, "setup_local_only")
+            token = auth.setup(data.get("username"), data.get("password"))
+        elif path == "/api/auth/login":
             token = auth.login(data.get("username"), data.get("password"), peer)
+        elif path == "/api/auth/account":
+            token = auth.change_account(token, data.get("currentPassword"), peer,
+                                        username=data.get("username"), password=data.get("newPassword"))
         elif path == "/api/auth/password":
             token = auth.change_password(token, data.get("currentPassword"), data.get("newPassword"), peer)
         elif path == "/api/auth/remember":
@@ -440,7 +443,8 @@ class Request(BaseHTTPRequestHandler):
                 or origin and origin.lower() not in (f"http://{host}", f"https://{host}")):
             self._json({"error": "Cette commande doit provenir de l’interface MAP Station."}, 403)
             return
-        auth_action = self.path in ("/api/auth/login", "/api/auth/password", "/api/auth/remember", "/api/auth/logout")
+        auth_action = self.path in ("/api/auth/setup", "/api/auth/login", "/api/auth/account",
+                                    "/api/auth/password", "/api/auth/remember", "/api/auth/logout")
         if not auth_action:
             self._authorize()
         if parsed.path == "/api/library/upload":
