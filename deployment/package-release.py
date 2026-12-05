@@ -1,4 +1,4 @@
-"""Create the versioned GitHub release assets from the Audio Station workspace."""
+"""Create the versioned GitHub release assets from the MAP Station workspace."""
 
 import argparse
 import gzip

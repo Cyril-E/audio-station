@@ -8,6 +8,7 @@ import re
 import secrets
 import threading
 
+from . import APP_NAME
 from .dlna import DlnaError
 from .mpd import MpdError
 from .nas import redact_storage_message
@@ -122,7 +123,7 @@ class Mcp:
                 return 400, _error(identifier, -32020, "En-têtes MCP incompatibles avec la requête.")
         if identifier is None:
             return 202, None
-        info = {"name": "audio-station", "version": self.version}
+        info = {"name": "audio-station", "title": APP_NAME, "version": self.version}
         instructions = "Utilisez station_status pour identifier la pièce et search_music pour résoudre les albums et titres."
         if modern and method == "server/discover":
             result = {"supportedVersions": list(VERSIONS), "capabilities": {"tools": {}},

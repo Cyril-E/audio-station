@@ -1,12 +1,12 @@
-# Installer Audio Station sur Raspberry Pi
+# Installer MAP Station sur Raspberry Pi
 
-Audio Station s’installe sur Raspberry Pi OS Bookworm ou Trixie. Il faut un accès au Terminal du Pi, un compte autorisé à utiliser `sudo` et une connexion Internet pendant l’installation. Le mode Lite convient à un lecteur sans écran. Le mode Desktop permet aussi d’ouvrir les services web dans Chromium sur le Pi.
+MAP Station s’installe sur Raspberry Pi OS Bookworm ou Trixie. Il faut un accès au Terminal du Pi, un compte autorisé à utiliser `sudo` et une connexion Internet pendant l’installation. Le mode Lite convient à un lecteur sans écran. Le mode Desktop permet aussi d’ouvrir les services web dans Chromium sur le Pi.
 
-Audio Station peut aussi être hébergée dans un [conteneur Proxmox VE](proxmox.md).
+MAP Station peut aussi être hébergée dans un [conteneur Proxmox VE](proxmox.md).
 
 ## Installation en une ligne
 
-Exécutez cette commande dans le Terminal du Raspberry Pi. Le script télécharge la dernière version stable d’Audio Station, vérifie son empreinte SHA-256 et lance l’installation.
+Exécutez cette commande dans le Terminal du Raspberry Pi. Le script télécharge la dernière version stable de MAP Station, vérifie son empreinte SHA-256 et lance l’installation.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Cyril-E/audio-station/main/deployment/bootstrap.sh | bash
@@ -30,7 +30,7 @@ Avec Raspberry Pi OS Desktop, indiquez le compte qui ouvre le bureau du Pi.
 curl -fsSL https://raw.githubusercontent.com/Cyril-E/audio-station/main/deployment/bootstrap.sh | bash -s -- --desktop votre_compte
 ```
 
-En mode Desktop, lancez `/opt/audio-station/start-desktop` dans le Terminal du bureau ou reconnectez la session graphique. Audio Station démarre aux prochaines ouvertures du bureau.
+En mode Desktop, lancez `/opt/audio-station/start-desktop` dans le Terminal du bureau ou reconnectez la session graphique. MAP Station démarre aux prochaines ouvertures du bureau.
 
 Pour installer depuis une copie du dépôt, exécutez `sudo bash deployment/install.sh` depuis sa racine. Les options `--airplay2`, `--bluetooth`, `--desktop` et `--alsa` sont les mêmes.
 
@@ -38,7 +38,7 @@ Pour installer depuis une copie du dépôt, exécutez `sudo bash deployment/inst
 
 1. Depuis un appareil sur le même réseau, ouvrez `http://nom-du-pi.local:8080` ou `http://ADRESSE_DU_PI:8080`. Utilisez l’adresse indiquée à la fin de l’installation.
 2. Connectez-vous avec l’identifiant **station** et le mot de passe initial généré pour ce Pi. En mode Lite, affichez-le dans le Terminal avec `sudo cat /var/lib/audio-station/access-code`. En mode Desktop, lisez `~/.local/state/audio-station/access-code` depuis le compte du bureau après son premier démarrage.
-3. Choisissez un nouveau mot de passe d’au moins douze caractères. Audio Station l’exige avant de donner accès au lecteur. Vous pouvez ensuite le modifier dans **Réglages → Compte**.
+3. Choisissez un nouveau mot de passe d’au moins douze caractères. MAP Station l’exige avant de donner accès au lecteur. Vous pouvez ensuite le modifier dans **Réglages → Compte**.
 
 Dans **Réglages → Compte**, cochez **Rester connecté sur cet appareil** pour garder la session sur ce navigateur pendant un an, même après un redémarrage du Pi. La déconnexion ou la désactivation de la case révoque la session mémorisée. Un changement de mot de passe révoque les autres sessions.
 
@@ -52,7 +52,7 @@ Vous pouvez également définir la sortie dès l’installation en mode Lite ave
 
 Dans **Réglages**, renseignez séparément le nom de la pièce et les noms AirPlay et Bluetooth. Si une diffusion AirPlay est en cours, le récepteur annonce le nouveau nom après cette diffusion. Le nom Bluetooth s’applique à la prochaine activation du mode.
 
-Pour écouter avec AirPlay depuis un iPhone, ouvrez le Centre de contrôle, touchez l’icône AirPlay de la lecture et choisissez le nom configuré. Pour jumeler un appareil Bluetooth, ouvrez **Bluetooth** dans Audio Station, activez le mode et cliquez sur **Jumeler un appareil**. Sur l’iPhone, choisissez son nom dans **Réglages → Bluetooth** dans les deux minutes. Réglez le volume sur l’appareil qui diffuse. Quittez le mode Bluetooth dans Audio Station pour retrouver AirPlay et le lecteur réseau.
+Pour écouter avec AirPlay depuis un iPhone, ouvrez le Centre de contrôle, touchez l’icône AirPlay de la lecture et choisissez le nom configuré. Pour jumeler un appareil Bluetooth, ouvrez **Bluetooth** dans MAP Station, activez le mode et cliquez sur **Jumeler un appareil**. Sur l’iPhone, choisissez son nom dans **Réglages → Bluetooth** dans les deux minutes. Réglez le volume sur l’appareil qui diffuse. Quittez le mode Bluetooth dans MAP Station pour retrouver AirPlay et le lecteur réseau.
 
 ### AirPlay 2 et multiroom
 
@@ -60,7 +60,7 @@ L’installation standard utilise AirPlay classique. À partir de la version 1.8
 
 #### Installation manuelle en mode Lite
 
-Installez d’abord les dépendances de compilation indiquées pour Debian, dont `libplist-utils`, ainsi que `systemd-dev` sur Trixie. Suivez le guide Linux de NQPTP pour compiler et installer son service système à partir du tag `1.2.9`. Compilez ensuite Shairport Sync avec les commandes ci-dessous. Audio Station lance le récepteur avec la sortie audio sélectionnée dans ses réglages. [Dépendances de compilation](https://github.com/mikebrady/shairport-sync/blob/5.6.3/BUILD.md#2-get-tools-and-libraries), [Installation de NQPTP](https://github.com/mikebrady/nqptp/blob/1.2.9/README.md#build-and-install).
+Installez d’abord les dépendances de compilation indiquées pour Debian, dont `libplist-utils`, ainsi que `systemd-dev` sur Trixie. Suivez le guide Linux de NQPTP pour compiler et installer son service système à partir du tag `1.2.9`. Compilez ensuite Shairport Sync avec les commandes ci-dessous. MAP Station lance le récepteur avec la sortie audio sélectionnée dans ses réglages. [Dépendances de compilation](https://github.com/mikebrady/shairport-sync/blob/5.6.3/BUILD.md#2-get-tools-and-libraries), [Installation de NQPTP](https://github.com/mikebrady/nqptp/blob/1.2.9/README.md#build-and-install).
 
 ```sh
 git clone --branch 5.6.3 --depth 1 https://github.com/mikebrady/shairport-sync.git
@@ -83,7 +83,7 @@ After=nqptp.service
 Environment=AUDIO_STATION_SHAIRPORT=/usr/local/libexec/audio-station-airplay2/shairport-sync
 ```
 
-Arrêtez la lecture sur le Pi avant de démarrer NQPTP et de redémarrer Audio Station.
+Arrêtez la lecture sur le Pi avant de démarrer NQPTP et de redémarrer MAP Station.
 
 ```sh
 sudo systemctl daemon-reload
@@ -95,9 +95,9 @@ Vérifiez que `nqptp.service` est actif avec `systemctl is-active nqptp.service`
 
 ## Envoyer la lecture vers des enceintes AirPlay 2
 
-La sortie AirPlay 2 envoie la lecture d’Audio Station vers une ou plusieurs enceintes du réseau, comme des HomePod. Elle utilise une instance d’OwnTone réservée à la station. MPD lui transmet le son des radios, des podcasts et des bibliothèques. L’API d’OwnTone écoute en local sur le Pi. [OwnTone et AirPlay](https://owntone.github.io/owntone-server/audio-outputs/airplay/).
+La sortie AirPlay 2 envoie la lecture de MAP Station vers une ou plusieurs enceintes du réseau, comme des HomePod. Elle utilise une instance d’OwnTone réservée à la station. MPD lui transmet le son des radios, des podcasts et des bibliothèques. L’API d’OwnTone écoute en local sur le Pi. [OwnTone et AirPlay](https://owntone.github.io/owntone-server/audio-outputs/airplay/).
 
-Sur Raspberry Pi OS Trixie 64 bits, le paquet GitHub installe OwnTone et ses bibliothèques lors de l’installation ou de la mise à jour d’Audio Station. La station lance OwnTone à la première détection des enceintes.
+Sur Raspberry Pi OS Trixie 64 bits, le paquet GitHub installe OwnTone et ses bibliothèques lors de l’installation ou de la mise à jour de MAP Station. La station lance OwnTone à la première détection des enceintes.
 
 Sur un Pi qui utilise une autre version du système, compilez OwnTone depuis votre compte ordinaire après avoir installé ses dépendances. Une installation manuelle conserve la priorité sur le moteur fourni dans le paquet.
 
@@ -115,9 +115,9 @@ sudo install -D -m 0644 "$HOME/audio-station-owntone/lib/owntone/owntone-sqlext.
 sudo systemctl restart audio-station
 ```
 
-En mode Desktop, redémarrez avec `systemctl --user restart audio-station-desktop`. Dans **Réglages → Sortie audio → Enceintes AirPlay 2**, cliquez sur **Détecter les enceintes**, cochez les destinations et cliquez sur **Utiliser les enceintes choisies**. Pour un premier essai, cochez un seul HomePod et lancez une radio. Le volume dans Audio Station règle le niveau du flux envoyé.
+En mode Desktop, redémarrez avec `systemctl --user restart audio-station-desktop`. Dans **Réglages → Sortie audio → Enceintes AirPlay 2**, cliquez sur **Détecter les enceintes**, cochez les destinations et cliquez sur **Utiliser les enceintes choisies**. Pour un premier essai, cochez un seul HomePod et lancez une radio. Le volume dans MAP Station règle le niveau du flux envoyé.
 
-**Retirer les enceintes sélectionnées** rétablit la sortie locale. Au redémarrage d’Audio Station, le lecteur reprend la sortie du Pi. Si OwnTone s’arrête pendant l’écoute, la station met le lecteur en pause.
+**Retirer les enceintes sélectionnées** rétablit la sortie locale. Au redémarrage de MAP Station, le lecteur reprend la sortie du Pi. Si OwnTone s’arrête pendant l’écoute, la station met le lecteur en pause.
 
 ## Matter Casting (bêta)
 
@@ -127,7 +127,7 @@ La bêta permet de choisir un récepteur et de lui envoyer une radio publique HT
 
 Dans **Bibliothèques**, déposez des fichiers audio sur la zone d’import ou cliquez pour les sélectionner. La station les conserve dans `/srv/audio-station/music/audio-station-imports` et les indexe dans **Fichiers déposés sur le Pi**. La limite est de 512 Mio par fichier. Un fichier portant le même nom est refusé pour préserver le morceau enregistré.
 
-Dans **Bibliothèques → Gérer les fichiers déposés**, utilisez la corbeille à côté du fichier, puis confirmez sa suppression définitive du Pi. La liste affiche aussi les fichiers en attente d’indexation. Audio Station retire le titre de la bibliothèque et de la file d’attente lors de la réindexation. Pour supprimer le titre sélectionné pendant la lecture ou la pause, arrêtez le lecteur ou choisissez un autre morceau.
+Dans **Bibliothèques → Gérer les fichiers déposés**, utilisez la corbeille à côté du fichier, puis confirmez sa suppression définitive du Pi. La liste affiche aussi les fichiers en attente d’indexation. MAP Station retire le titre de la bibliothèque et de la file d’attente lors de la réindexation. Pour supprimer le titre sélectionné pendant la lecture ou la pause, arrêtez le lecteur ou choisissez un autre morceau.
 
 Si le dossier musical principal du Pi correspond à un montage NAS, utilisez un dossier musical local et ajoutez le NAS dans les réglages de bibliothèques réseau pour activer le dépôt sur le Pi.
 
@@ -135,13 +135,13 @@ Dans la file d’attente, utilisez la poignée d’un morceau pour le déplacer 
 
 ### Partager le dossier des dépôts sur le réseau
 
-Avec Audio Station 1.7.0 ou une version ultérieure, ouvrez **Réglages → Partage réseau des fichiers déposés**, puis cliquez sur **Activer le partage SMB**. La première activation installe Samba et vérifie l’accès au partage sur le Pi.
+À partir de la version 1.7.0, ouvrez **Réglages → Partage réseau des fichiers déposés**, puis cliquez sur **Activer le partage SMB**. La première activation installe Samba et vérifie l’accès au partage sur le Pi.
 
 Quand le partage est actif, copiez son adresse et son nom d’utilisateur. Cliquez sur **Afficher le mot de passe** pour le copier. Le mot de passe s’affiche une fois. Vous pouvez en générer un nouveau depuis les mêmes réglages.
 
 Sur le Mac, choisissez **Finder → Aller → Se connecter au serveur**, puis saisissez l’adresse affichée, par exemple `smb://nom-du-pi.local/AudioStation`. Sélectionnez **Utilisateur référencé** et utilisez le compte et le mot de passe SMB. Le partage est chiffré et accessible depuis le réseau local. [Connexion SMB depuis le Finder](https://support.apple.com/guide/mac-help/connect-mac-shared-computers-servers-mchlp1140/mac).
 
-Vous pouvez copier des fichiers et des sous-dossiers dans le partage. Audio Station indexe les changements dans **Bibliothèques → Fichiers déposés sur le Pi**. Pour fermer le partage, utilisez **Désactiver le partage SMB** dans les réglages.
+Vous pouvez copier des fichiers et des sous-dossiers dans le partage. MAP Station indexe les changements dans **Bibliothèques → Fichiers déposés sur le Pi**. Pour fermer le partage, utilisez **Désactiver le partage SMB** dans les réglages.
 
 ## Bibliothèque NAS
 
@@ -169,15 +169,15 @@ Pendant la lecture ou la pause, le mini-lecteur de la barre latérale affiche le
 
 Dans **Radios**, choisissez **France** pour retrouver d’abord les antennes nationales, régionales et thématiques dont les flux ont été vérifiés. **Afficher plus de radios** ouvre la suite des résultats de l’annuaire. Vous pouvez aussi chercher une station par nom ou choisir un autre pays. **Écouter** lance le direct sur le Pi. Les stations que vous ajoutez aux **Favoris** restent accessibles depuis le haut de la page.
 
-Pour une station absente du catalogue, utilisez **Ajouter une radio par URL**. Donnez-lui un nom et saisissez l’adresse publique d’un flux MP3, AAC ou Ogg, ou d’une liste M3U ou PLS qui mène à un flux direct. Quand plusieurs adresses sont disponibles pour une station, Audio Station essaie une autre adresse si la première échoue. [Annuaire Radio Browser](https://www.radio-browser.info/).
+Pour une station absente du catalogue, utilisez **Ajouter une radio par URL**. Donnez-lui un nom et saisissez l’adresse publique d’un flux MP3, AAC ou Ogg, ou d’une liste M3U ou PLS qui mène à un flux direct. Quand plusieurs adresses sont disponibles pour une station, MAP Station essaie une autre adresse si la première échoue. [Annuaire Radio Browser](https://www.radio-browser.info/).
 
-Quand le flux transmet un titre au format ICY, Audio Station l’affiche dans le lecteur et le mini-lecteur avec le nom de la station. Pour les autres flux, le lecteur affiche le nom de la station. [Métadonnées ICY dans MPD](https://mpd.readthedocs.io/en/stable/user.html#icy-metadata).
+Quand le flux transmet un titre au format ICY, MAP Station l’affiche dans le lecteur et le mini-lecteur avec le nom de la station. Pour les autres flux, le lecteur affiche le nom de la station. [Métadonnées ICY dans MPD](https://mpd.readthedocs.io/en/stable/user.html#icy-metadata).
 
 ## Favoris de podcasts
 
 Dans **Podcasts**, ouvrez une émission ou son flux RSS, puis choisissez **Ajouter aux favoris**. Le nombre d’épisodes non lus est actualisé à l’ouverture du flux. Dès qu’un épisode commence à jouer, la station le marque comme lu. Le bouton **Tout marquer comme lu** agit sur le flux ouvert. Chaque épisode peut également être marqué comme lu ou non lu.
 
-Lorsque vous rouvrez un épisode interrompu, **Reprendre à…** indique la position mémorisée sur le Pi. La reprise fonctionne aussi pour les épisodes hors favoris et après redémarrage. À la fin d’un épisode, Audio Station efface son point de reprise. Le serveur du podcast doit permettre le déplacement dans le flux.
+Lorsque vous rouvrez un épisode interrompu, **Reprendre à…** indique la position mémorisée sur le Pi. La reprise fonctionne aussi pour les épisodes hors favoris et après redémarrage. À la fin d’un épisode, MAP Station efface son point de reprise. Le serveur du podcast doit permettre le déplacement dans le flux.
 
 ## Apparence et sauvegarde
 
@@ -185,11 +185,11 @@ Dans **Réglages → Apparence**, choisissez le mode clair, sombre ou celui du s
 
 Dans **Réglages → Sauvegarde des réglages**, téléchargez le fichier JSON ou restaurez une sauvegarde. Le fichier contient l’identité, la sortie audio, les bibliothèques et l’apparence. La restauration ajoute les bibliothèques sauvegardées et conserve les autres. Elle conserve les identifiants SMB déjà enregistrés pour une adresse et demande de les ressaisir si le partage protégé n’existe pas sur le Pi. Les identifiants, sessions, jetons MCP et API, fichiers audio, favoris de podcasts et états de lecture restent sur la station.
 
-Dans **Réglages → Stations sur le réseau**, lancez la détection des autres Audio Station. Les stations doivent partager un réseau où les annonces mDNS sont transmises.
+Dans **Réglages → Stations sur le réseau**, lancez la détection des autres instances de MAP Station. Les stations doivent partager un réseau où les annonces mDNS sont transmises.
 
 ## Partager les réglages entre stations
 
-Les deux stations doivent utiliser Audio Station 1.4.0 ou une version ultérieure.
+Les deux stations doivent utiliser la version 1.4.0 ou une version ultérieure.
 
 1. Sur la station qui reçoit les réglages, ouvrez **Réglages → Stations sur le réseau** et cliquez sur **Créer un code de réception**.
 2. Sur la station qui envoie, cliquez sur **Détecter les stations**, puis sur **Partager les réglages** à côté de la destination. Saisissez le code, choisissez les réglages à inclure et cliquez sur **Envoyer les réglages**.
@@ -209,11 +209,11 @@ Utilisez ce point de connexion depuis le réseau local ou via un accès privé. 
 ssh -N -L 18080:127.0.0.1:8080 votre_compte@nom-du-pi.local
 ```
 
-Connectez l’agent à la station de la pièce voulue, puis demandez par exemple « Lance l’album *Arrival* d’ABBA dans la salle de bain ». Le serveur identifie la pièce, cherche des titres et albums dans la bibliothèque locale et les sources réseau, puis pilote la lecture. Pour un serveur DLNA dépourvu de fonction de recherche, Audio Station parcourt un nombre limité de dossiers. [Transport Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http).
+Connectez l’agent à la station de la pièce voulue, puis demandez par exemple « Lance l’album *Arrival* d’ABBA dans la salle de bain ». Le serveur identifie la pièce, cherche des titres et albums dans la bibliothèque locale et les sources réseau, puis pilote la lecture. Pour un serveur DLNA dépourvu de fonction de recherche, MAP Station parcourt un nombre limité de dossiers. [Transport Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http).
 
 ## Connecter un périphérique externe
 
-Depuis Audio Station 1.6.0, ouvrez **Réglages → API de lecture** pour créer un jeton par appareil. Votre périphérique peut lire l’état de la station et piloter son lecteur avec des requêtes HTTP. [Adresses, commandes et exemples](api.md).
+À partir de la version 1.6.0, ouvrez **Réglages → API de lecture** pour créer un jeton par appareil. Votre périphérique peut lire l’état de la station et piloter son lecteur avec des requêtes HTTP. [Adresses, commandes et exemples](api.md).
 
 ## Services web
 
@@ -245,4 +245,4 @@ Vous pouvez aussi relancer la commande d’installation GitHub avec le mode corr
 
 - En mode Lite, redémarrez la station avec `sudo systemctl restart audio-station`. Consultez les journaux avec `journalctl -u audio-station -n 60`.
 - En mode Desktop, utilisez `systemctl --user restart audio-station-desktop` et `journalctl --user -u audio-station-desktop -n 60`.
-- Audio Station gère ses propres instances de MPD et de Shairport Sync. Si les unités système de ces logiciels sont déjà actives, décidez quelle installation doit gérer votre sortie audio avant de les désactiver.
+- MAP Station gère ses propres instances de MPD et de Shairport Sync. Si les unités système de ces logiciels sont déjà actives, décidez quelle installation doit gérer votre sortie audio avant de les désactiver.

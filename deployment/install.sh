@@ -7,11 +7,11 @@ sudo bash deployment/install.sh [--alsa PÉRIPHÉRIQUE] [--bluetooth] [--airplay
 sudo bash deployment/install.sh --desktop UTILISATEUR [--airplay2]
 sudo bash deployment/install.sh --lxc [--alsa PÉRIPHÉRIQUE]
 
-Sans option, Audio Station est installé en service système avec ALSA.
+Sans option, MAP Station est installé en service système avec ALSA.
 Avec --desktop, il démarre à l’ouverture du bureau de l’utilisateur et utilise sa sortie audio.
 Avec --bluetooth en mode Lite, il installe le récepteur audio Bluetooth.
 Avec --airplay2, il installe le récepteur et le service de synchronisation AirPlay 2.
-Avec --lxc, il installe Audio Station dans un conteneur Debian 13 avec OwnTone.
+Avec --lxc, il installe MAP Station dans un conteneur Debian 13 avec OwnTone.
 Les réglages matériels et réseau sont dans /etc/audio-station.env.
 TXT
 }
@@ -60,7 +60,7 @@ if ((lxc)); then
 fi
 exec 9>>/run/audio-station-install.lock
 if ! flock -n 9; then
-    echo "Une installation Audio Station est déjà en cours." >&2
+    echo "Une installation de MAP Station est déjà en cours." >&2
     exit 1
 fi
 if [[ -n $desktop_user ]]; then
@@ -89,14 +89,14 @@ if ((lxc)); then
     mode=lxc
 fi
 if [[ -f $mode_file && $(cat "$mode_file") != "$mode" ]]; then
-    echo "Une installation Audio Station utilise déjà un autre mode. Voir le guide de migration dans le README." >&2
+    echo "Une installation de MAP Station utilise déjà un autre mode. Voir le guide de migration dans le README." >&2
     exit 1
 fi
 
 units=(mpd.socket mpd.service shairport-sync.service)
 for unit in "${units[@]}"; do
     if systemctl is-active --quiet "$unit" || systemctl is-enabled --quiet "$unit" 2>/dev/null; then
-        echo "Le service $unit est déjà utilisé. Audio Station a besoin de gérer sa propre instance." >&2
+        echo "Le service $unit est déjà utilisé. MAP Station a besoin de gérer sa propre instance." >&2
         echo "Consultez la section sur les services existants dans le README." >&2
         exit 1
     fi
@@ -106,7 +106,7 @@ bluealsa_override=/etc/systemd/system/bluealsa.service.d/90-audio-station.conf
 if ((bluetooth)) && [[ ! -f $bluealsa_override ]]; then
     for unit in bluealsa.service bluealsa-aplay.service; do
         if systemctl is-active --quiet "$unit" || systemctl is-enabled --quiet "$unit" 2>/dev/null; then
-            echo "Le service $unit est déjà utilisé. Arrêtez et désactivez cette instance avant de confier le Bluetooth à Audio Station." >&2
+            echo "Le service $unit est déjà utilisé. Arrêtez et désactivez cette instance avant de confier le Bluetooth à MAP Station." >&2
             exit 1
         fi
     done
@@ -272,7 +272,7 @@ fi
 if [[ ! -f /etc/audio-station.env ]]; then
     default_name=Cuisine
     if ((lxc)); then
-        default_name='Audio Station'
+        default_name='MAP Station'
     fi
     cat > /etc/audio-station.env <<ENV
 AUDIO_STATION_NAME="$default_name"

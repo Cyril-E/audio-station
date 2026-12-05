@@ -15,7 +15,7 @@ import tempfile
 import threading
 from urllib.parse import parse_qs, urlsplit
 
-from . import backups, podcasts, radios
+from . import APP_NAME, backups, podcasts, radios
 from .auth import Authentication, AuthError, USERNAME, session_cookie, session_token
 from .demo import DemoStation
 from .discovery import StationDiscovery, local_address
@@ -332,7 +332,7 @@ class Request(BaseHTTPRequestHandler):
         player = self.server.player_api
         if not player.authorized(self.headers.get("Authorization")):
             self._json({"error": "Jeton de l’API de lecture requis."}, 401,
-                       {"WWW-Authenticate": 'Bearer realm="Audio Station Player"'})
+                       {"WWW-Authenticate": f'Bearer realm="{APP_NAME} Player"'})
             return
         route = parsed.path.removeprefix(PLAYER_API_PATH)
         if route not in ("", "/queue", "/commands"):
@@ -371,7 +371,7 @@ class Request(BaseHTTPRequestHandler):
             self._json({"error": "Accès MCP réservé aux clients du réseau local."}, 403)
             return
         if not self.server.mcp.authorized(self.headers.get("Authorization")):
-            self._json({"error": "Jeton MCP requis."}, 401, {"WWW-Authenticate": 'Bearer realm="Audio Station"'})
+            self._json({"error": "Jeton MCP requis."}, 401, {"WWW-Authenticate": f'Bearer realm="{APP_NAME}"'})
             return
         if self.command != "POST":
             self._json({"error": "Ce serveur MCP répond aux requêtes POST."}, 405, {"Allow": "POST"})
@@ -430,7 +430,7 @@ class Request(BaseHTTPRequestHandler):
         if (self.headers.get("X-Audio-Station") != "1"
                 or self.headers.get("Sec-Fetch-Site") == "cross-site"
                 or origin and origin.lower() not in (f"http://{host}", f"https://{host}")):
-            self._json({"error": "Cette commande doit provenir de l’interface Audio Station."}, 403)
+            self._json({"error": "Cette commande doit provenir de l’interface MAP Station."}, 403)
             return
         auth_action = self.path in ("/api/auth/login", "/api/auth/password", "/api/auth/remember", "/api/auth/logout")
         if not auth_action:
@@ -612,7 +612,7 @@ class Request(BaseHTTPRequestHandler):
 
 
 def _options():
-    parser = argparse.ArgumentParser(description="Audio Station")
+    parser = argparse.ArgumentParser(description=APP_NAME)
     parser.add_argument("--host", choices=("127.0.0.1", "0.0.0.0"), default="127.0.0.1")
     parser.add_argument("--port", type=int, default=os.environ.get("AUDIO_STATION_PORT", "8080"))
     parser.add_argument("--state", type=Path, default=Path.home() / ".local/state/audio-station")
@@ -667,7 +667,7 @@ def main():
         resources.callback(server.discovery.close)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         resources.callback(server.shutdown)
-        LOG.info("Audio Station écoute sur http://%s:%s", args.host, station.port)
+        LOG.info("%s écoute sur http://%s:%s", APP_NAME, args.host, station.port)
         while not stop.is_set():
             if not args.demo:
                 station.maintain()

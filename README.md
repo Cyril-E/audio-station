@@ -1,10 +1,10 @@
-# Audio Station
+# MAP Station
 
-Lecteur réseau pour Raspberry Pi et conteneur Proxmox VE. Audio Station lit les radios, les podcasts et la bibliothèque indépendamment de l’interface web. Elle peut envoyer la lecture vers des enceintes AirPlay 2 ou vers une sortie audio locale.
+MAP Station (*Multi-source Audio Player*) est un lecteur réseau pour Raspberry Pi et conteneur Proxmox VE. Le lecteur diffuse les radios, les podcasts et la bibliothèque vers des enceintes AirPlay 2 ou une sortie audio locale, même lorsque l’interface web est fermée.
 
 | Source | Lecture |
 | --- | --- |
-| AirPlay | Le Pi reçoit le son d’un appareil Apple via Shairport Sync. Avec OwnTone, il peut aussi envoyer la lecture d’Audio Station à une ou plusieurs enceintes AirPlay 2. [Réception AirPlay 2](docs/installation.md#airplay-2-et-multiroom), [sortie AirPlay 2](docs/installation.md#envoyer-la-lecture-vers-des-enceintes-airplay-2). |
+| AirPlay | Le Pi reçoit le son d’un appareil Apple via Shairport Sync. Avec OwnTone, il peut aussi envoyer la lecture de MAP Station à une ou plusieurs enceintes AirPlay 2. [Réception AirPlay 2](docs/installation.md#airplay-2-et-multiroom), [sortie AirPlay 2](docs/installation.md#envoyer-la-lecture-vers-des-enceintes-airplay-2). |
 | Bluetooth | Récepteur audio A2DP pour les téléphones, tablettes et ordinateurs compatibles. Activez le mode Bluetooth depuis l’interface en mode Lite. |
 | Bibliothèque locale | Déposez vos fichiers audio depuis le navigateur pour les stocker et les écouter sur le Pi. |
 | Bibliothèque NAS | Ajoutez vos partages SMB ou NFS par adresse depuis les réglages. MPD indexe les fichiers pour la recherche et la lecture. |
@@ -41,7 +41,7 @@ Le serveur MCP permet à un agent IA du réseau local de rechercher des morceaux
 
 L’API HTTP permet à une télécommande, à un système domotique ou à un logiciel de consulter le titre en cours et de piloter le lecteur. [API de lecture et exemples](docs/api.md).
 
-Les stations détectées sur le réseau peuvent recevoir les réglages d’une autre Audio Station à l’aide d’un code temporaire. [Partage des réglages](docs/installation.md#partager-les-réglages-entre-stations).
+Les stations détectées sur le réseau peuvent recevoir les réglages d’une autre instance de MAP Station à l’aide d’un code temporaire. [Partage des réglages](docs/installation.md#partager-les-réglages-entre-stations).
 
 ## Aperçu sur le Mac
 

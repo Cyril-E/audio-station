@@ -1,5 +1,5 @@
 [Unit]
-Description=Audio Station (bureau du Raspberry Pi)
+Description=MAP Station (bureau du Raspberry Pi)
 
 [Service]
 StateDirectory=audio-station

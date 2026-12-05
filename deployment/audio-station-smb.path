@@ -1,5 +1,5 @@
 [Unit]
-Description=Surveiller les demandes de partage de fichiers Audio Station
+Description=Surveiller les demandes de partage de fichiers MAP Station
 
 [Path]
 PathExists=/var/spool/audio-station-smb/request.json

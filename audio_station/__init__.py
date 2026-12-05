@@ -1,1 +1,3 @@
-"""Audio Station, lecteur audio pour Raspberry Pi."""
+"""MAP Station, lecteur audio pour Raspberry Pi et Proxmox."""
+
+APP_NAME = "MAP Station"

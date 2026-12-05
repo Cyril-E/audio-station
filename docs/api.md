@@ -1,6 +1,6 @@
-# API HTTP de lecture d’Audio Station
+# API HTTP de lecture de MAP Station
 
-L’API v1 est disponible à partir d’Audio Station **1.6.0**. Elle permet de consulter le morceau sélectionné, la source et la file d’attente, puis de commander le lecteur du Raspberry Pi.
+L’API v1 est disponible depuis la version **1.6.0**. Elle permet de consulter le morceau sélectionné, la source et la file d’attente, puis de commander le lecteur.
 
 ## Connecter un appareil
 
