@@ -140,4 +140,4 @@ pct exec "$ctid" -- curl --noproxy '*' --fail --silent --show-error --retry 8 --
 
 address=$(pct exec "$ctid" -- ip -4 -o addr show dev eth0 scope global | awk 'NR == 1 {sub(/\/.*/, "", $4); print $4}')
 printf 'Ouvrez http://%s:8080 depuis le réseau.\n' "${address:-$hostname.local}"
-printf 'Compte station. Code initial : pct exec %s -- cat /var/lib/audio-station/access-code\n' "$ctid"
+printf '%s\n' 'Choisissez votre identifiant et votre mot de passe dans l’interface web.'

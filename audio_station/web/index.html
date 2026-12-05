@@ -16,16 +16,15 @@
       <h1 id="auth-title">Connexion</h1>
       <p id="auth-detail" role="status">Connexion à la station…</p>
       <form class="fields" id="login-form" hidden>
-        <label><span class="stack-label">Identifiant</span><input name="username" type="text" value="station" autocomplete="username" required></label>
+        <label><span class="stack-label">Identifiant</span><input name="username" type="text" value="station" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
         <label><span class="stack-label">Mot de passe</span><input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
         <button class="button primary" type="submit">Se connecter</button>
       </form>
-      <form class="fields" id="first-password-form" hidden>
-        <label><span class="stack-label">Mot de passe initial</span><input name="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
-        <label><span class="stack-label">Nouveau mot de passe</span><input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
-        <label><span class="stack-label">Confirmer le nouveau mot de passe</span><input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
-        <button class="button primary" type="submit">Enregistrer le mot de passe</button>
-        <button class="text-button" type="button" data-logout>Se déconnecter</button>
+      <form class="fields" id="setup-form" hidden>
+        <label><span class="stack-label">Identifiant</span><input name="username" type="text" value="station" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
+        <label><span class="stack-label">Nouveau mot de passe</span><input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="256" required></label>
+        <label><span class="stack-label">Confirmer le mot de passe</span><input name="confirmation" type="password" autocomplete="new-password" minlength="8" maxlength="256" required></label>
+        <button class="button primary" type="submit">Créer le compte</button>
       </form>
       <p class="inline-error" id="auth-error" role="alert" hidden></p>
       <button class="button secondary" id="auth-retry" type="button" hidden>Réessayer</button>
@@ -416,14 +415,15 @@
         <section class="panel work-panel" id="account-settings" hidden>
           <h3>Compte</h3>
           <label class="check-row"><input type="checkbox" id="remember-session"><span><strong>Rester connecté sur cet appareil</strong><small>Conserve la session pendant un an sur ce navigateur, même après un redémarrage du Pi.</small></span></label>
-          <form class="fields" id="change-password-form">
+          <form class="fields" id="account-form">
+            <label><span class="stack-label">Identifiant</span><input name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
             <label><span class="stack-label">Mot de passe actuel</span><input name="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
-            <label><span class="stack-label">Nouveau mot de passe</span><input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
-            <label><span class="stack-label">Confirmer le nouveau mot de passe</span><input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
-            <p class="settings-hint">Choisissez au moins 12 caractères.</p>
+            <label><span class="stack-label">Nouveau mot de passe <small>(facultatif)</small></span><input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="256"></label>
+            <label><span class="stack-label">Confirmer le nouveau mot de passe</span><input name="confirmation" type="password" autocomplete="new-password" minlength="8" maxlength="256"></label>
+            <p class="settings-hint">Un nouveau mot de passe doit comporter au moins 8 caractères.</p>
             <p class="inline-error" id="password-error" role="alert" hidden></p>
             <div class="settings-actions">
-              <button class="button primary" type="submit">Modifier le mot de passe</button>
+              <button class="button primary" type="submit">Enregistrer le compte</button>
               <button class="button secondary" type="button" data-logout>Se déconnecter</button>
             </div>
           </form>

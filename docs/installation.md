@@ -37,12 +37,13 @@ Pour installer depuis une copie du dépôt, exécutez `sudo bash deployment/inst
 ## Première connexion
 
 1. Depuis un appareil sur le même réseau, ouvrez `http://nom-du-pi.local:8080` ou `http://ADRESSE_DU_PI:8080`. Utilisez l’adresse indiquée à la fin de l’installation.
-2. Connectez-vous avec l’identifiant **station** et le mot de passe initial généré pour ce Pi. En mode Lite, affichez-le dans le Terminal avec `sudo cat /var/lib/audio-station/access-code`. En mode Desktop, lisez `~/.local/state/audio-station/access-code` depuis le compte du bureau après son premier démarrage.
-3. Choisissez un nouveau mot de passe d’au moins douze caractères. MAP Station l’exige avant de donner accès au lecteur. Vous pouvez ensuite le modifier dans **Réglages → Compte**.
+2. Sous **Configurer la station**, choisissez votre identifiant et un mot de passe d’au moins huit caractères, puis cliquez sur **Créer le compte**.
 
-Dans **Réglages → Compte**, cochez **Rester connecté sur cet appareil** pour garder la session sur ce navigateur pendant un an, même après un redémarrage du Pi. La déconnexion ou la désactivation de la case révoque la session mémorisée. Un changement de mot de passe révoque les autres sessions.
+Dans **Réglages → Compte**, utilisez votre mot de passe actuel pour modifier votre identifiant ou choisir un nouveau mot de passe. Une modification des identifiants révoque les autres sessions.
 
-Lors de la mise à niveau d’une ancienne installation, le code d’accès existant sert de mot de passe initial. L’interface web est conçue pour le réseau local ou un accès privé.
+Cochez **Rester connecté sur cet appareil** pour garder la session sur ce navigateur pendant un an, même après un redémarrage du Pi. La déconnexion ou la désactivation de la case révoque la session mémorisée.
+
+Après une mise à jour, les comptes déjà créés continuent de fonctionner avec leurs identifiants habituels. La création du compte est disponible sur le réseau local tant que la station attend sa configuration.
 
 ## Sortie audio et noms des récepteurs
 

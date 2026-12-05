@@ -214,8 +214,8 @@ async function api(path, data) {
   const response = await fetch(path, options);
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (!path.startsWith("/api/auth/") &&
-        (response.status === 401 || result.code === "password_change_required")) {
+    if ((!path.startsWith("/api/auth/") && response.status === 401) ||
+        ["setup_required", "account_already_configured"].includes(result.code)) {
       checkSession();
     }
     throw new Error(result.error || "La station ne répond pas.");
@@ -224,7 +224,7 @@ async function api(path, data) {
 }
 
 function canUseStation() {
-  return Boolean(session?.authenticated && !session.passwordChangeRequired);
+  return Boolean(session?.authenticated);
 }
 
 function displayError(selector, message) {
@@ -242,15 +242,24 @@ function renderTabTitle() {
 
 function applySession(result) {
   const previouslyOpen = canUseStation();
+  const previousUsername = session?.username;
   session = result;
   const open = canUseStation();
   $("#auth-screen").hidden = open;
   $$("[data-session-only]").forEach((node) => { node.hidden = !open; });
   $("#account-settings").hidden = Boolean(result.demo);
   $("#auth-retry").hidden = true;
-  $("#login-form").hidden = result.authenticated;
-  $("#first-password-form").hidden = !result.passwordChangeRequired;
+  const login = $("#login-form");
+  login.hidden = open || result.setupRequired;
+  $("#setup-form").hidden = open || !result.setupRequired;
   $("#remember-session").checked = Boolean(result.remember);
+  if (open && !result.demo) {
+    const accountName = $("#account-form").elements.username;
+    if (!previouslyOpen || previousUsername !== result.username || !accountName.value) {
+      accountName.value = result.username;
+    }
+    login.elements.username.value = result.username;
+  }
   displayError("#auth-error", "");
   if (!open) {
     $$("dialog[open]").forEach((dialog) => dialog.close());
@@ -309,10 +318,9 @@ function applySession(result) {
     $("#network-library-form [name=password]").value = "";
     text("#dlna-discovery-status", "");
     requests++;
-    text("#auth-title", result.passwordChangeRequired ? "Choisir un mot de passe" : "Connexion");
-    text("#auth-detail", result.passwordChangeRequired
-      ? "Le premier accès demande un nouveau mot de passe d’au moins 12 caractères."
-      : "Le mot de passe initial est fourni lors de l’installation.");
+    text("#auth-title", result.setupRequired ? "Configurer la station" : "Connexion");
+    $("#auth-detail").hidden = !result.setupRequired;
+    text("#auth-detail", result.setupRequired ? "Choisissez votre identifiant et un mot de passe d’au moins 8 caractères." : "");
   } else if (!previouslyOpen) {
     activePage = "";
     navigate();
@@ -329,6 +337,7 @@ async function checkSession() {
   } catch (error) {
     if (!canUseStation()) {
       displayError("#auth-error", error.message);
+      $("#auth-detail").hidden = false;
       text("#auth-detail", "Impossible d’accéder à la station.");
       $("#auth-retry").hidden = false;
     }
@@ -357,8 +366,8 @@ async function submitAuth(form, path, data, errorSelector) {
 async function logout() {
   try {
     applySession(await api("/api/auth/logout", {}));
-    $("#change-password-form").reset();
-    $("#first-password-form").reset();
+    $("#account-form").reset();
+    $("#setup-form").reset();
   } catch (error) {
     toast(error.message, true);
   }
@@ -1236,7 +1245,7 @@ function sendLocalFile(file, onProgress) {
     });
     transfer.addEventListener("load", () => {
       if (transfer.status === 201) { resolve(); return; }
-      const authError = transfer.status === 401 || transfer.response?.code === "password_change_required";
+      const authError = transfer.status === 401;
       if (authError) checkSession();
       reject(Object.assign(new Error(transfer.response?.error || "La station a refusé le fichier."), { authError }));
     });
@@ -2398,21 +2407,30 @@ $("#login-form").addEventListener("submit", (event) => {
   const form = event.currentTarget;
   submitAuth(form, "/api/auth/login", { username: form.elements.username.value, password: form.elements.password.value }, "#auth-error");
 });
-for (const [selector, errorSelector] of [["#first-password-form", "#auth-error"], ["#change-password-form", "#password-error"]]) {
-  $(selector).addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const fields = form.elements;
-    if (fields.newPassword.value !== fields.confirmation.value) {
-      displayError(errorSelector, "Les deux mots de passe doivent être identiques.");
-      return;
-    }
-    if (await submitAuth(form, "/api/auth/password",
-      { currentPassword: fields.currentPassword.value, newPassword: fields.newPassword.value }, errorSelector)) {
-      toast("Mot de passe modifié.");
-    }
-  });
-}
+$("#setup-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const fields = form.elements;
+  if (fields.newPassword.value !== fields.confirmation.value) {
+    displayError("#auth-error", "Les deux mots de passe doivent être identiques.");
+    return;
+  }
+  submitAuth(form, "/api/auth/setup", { username: fields.username.value, password: fields.newPassword.value }, "#auth-error");
+});
+$("#account-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const fields = form.elements;
+  if (fields.newPassword.value !== fields.confirmation.value) {
+    displayError("#password-error", "Les deux mots de passe doivent être identiques.");
+    return;
+  }
+  const changeAccount = { username: fields.username.value, currentPassword: fields.currentPassword.value };
+  if (fields.newPassword.value) changeAccount.newPassword = fields.newPassword.value;
+  if (await submitAuth(form, "/api/auth/account", changeAccount, "#password-error")) {
+    toast("Compte mis à jour.");
+  }
+});
 $("#refresh-outputs").addEventListener("click", () => detectOutputs());
 $("#audio-output").addEventListener("change", renderOutputs);
 $("#outputs-form").addEventListener("submit", (event) => {

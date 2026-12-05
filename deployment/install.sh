@@ -345,13 +345,16 @@ if [[ -n $desktop_user ]]; then
         "${desktop_systemctl[@]}" daemon-reload
         "${desktop_systemctl[@]}" try-restart audio-station-desktop.service
     fi
-    printf '%s\n' "Au prochain démarrage du bureau, ouvrez http://$(hostname).local:8080."         "Pour le démarrer maintenant, lancez $install_dir/start-desktop dans le terminal du bureau."         "Identifiant station. Code dans ~/.local/state/audio-station/access-code pour le compte du bureau."
+    printf '%s\n' "Au prochain démarrage du bureau, ouvrez http://$(hostname).local:8080." \
+        "Pour le démarrer maintenant, lancez $install_dir/start-desktop dans le terminal du bureau." \
+        "Pour une nouvelle station, choisissez le compte dans l’interface web."
 else
     install -D -m 0644 "$project/deployment/audio-station.service" /etc/systemd/system/audio-station.service
     systemctl daemon-reload
     systemctl enable audio-station.service
     systemctl restart audio-station.service
-    printf '%s\n' "Ouvrez http://$(hostname).local:8080 depuis le réseau."         "Identifiant station. Lisez le code avec sudo cat /var/lib/audio-station/access-code."
+    printf '%s\n' "Ouvrez http://$(hostname).local:8080 depuis le réseau." \
+        "Pour une nouvelle station, choisissez le compte dans l’interface web."
 fi
 printf '%s\n' "$mode" > "$mode_file"
 systemctl daemon-reload

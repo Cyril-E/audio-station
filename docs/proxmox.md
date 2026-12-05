@@ -19,13 +19,7 @@ bash deployment/proxmox.sh --ctid 220 --storage local-lvm --bridge vmbr0 --vlan 
 bash deployment/proxmox.sh --help
 ```
 
-Ouvrez l’adresse affichée par le script sur le port **8080**. Connectez-vous avec le compte **station** et le code unique du conteneur. Affichez le code dans votre terminal Proxmox en remplaçant `220` par son ID.
-
-```sh
-pct exec 220 -- cat /var/lib/audio-station/access-code
-```
-
-Choisissez un mot de passe lors de la première connexion. Les nouvelles publications de MAP Station s’installent depuis **Réglages → Mises à jour** dans le conteneur.
+Ouvrez l’adresse affichée par le script sur le port **8080** depuis le réseau local. Choisissez votre identifiant et un mot de passe d’au moins huit caractères dans l’écran **Configurer la station**. Les nouvelles publications de MAP Station s’installent depuis **Réglages → Mises à jour** dans le conteneur.
 
 ## Installer dans un conteneur existant
 
