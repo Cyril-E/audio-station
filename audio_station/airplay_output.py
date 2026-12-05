@@ -44,7 +44,7 @@ class AirplayOutput:
         self.restart_deadline = 0
         self.next_check = 0
 
-    def mpd_config(self):
+    def mpd_config(self, output_filter=""):
         if not self.binary:
             return ""
         self.fifo.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -54,7 +54,7 @@ class AirplayOutput:
             'audio_output {\n  type "fifo"\n'
             f'  name "{OUTPUT_NAME}"\n'
             f"  path {json.dumps(str(self.fifo), ensure_ascii=False)}\n"
-            '  format "44100:16:2"\n  mixer_type "software"\n  enabled "no"\n}\n'
+            f'  format "44100:16:2"\n  mixer_type "software"\n  enabled "no"\n{output_filter}}}\n'
         )
 
     def request_discovery(self):

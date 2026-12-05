@@ -271,6 +271,8 @@ class Request(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/state":
             self._json(self._state())
+        elif parsed.path == "/api/player/spectrum":
+            self._json({"levels": None} if self.server.demo else station.spectrum_frame())
         elif parsed.path == "/api/player/queue":
             offset = integer(int(param("offset", "0")), 0, QUEUE_LIMIT)
             count = integer(int(param("count", str(QUEUE_PAGE))), 1, QUEUE_LIMIT)
@@ -523,6 +525,11 @@ class Request(BaseHTTPRequestHandler):
             self.server.matter_casting.action(data)
         elif self.path == "/api/outputs":
             self._json(station.select_output(data))
+            return
+        elif self.path == "/api/player/equalizer":
+            if self.server.demo:
+                raise StationError("L’égaliseur est disponible avec le lecteur de la station.", 409)
+            self._json(station.change_equalizer(data))
             return
         elif self.path == "/api/outputs/mixer":
             if self.server.demo:

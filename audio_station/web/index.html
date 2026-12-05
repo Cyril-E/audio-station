@@ -7,6 +7,7 @@
   <title>MAP Station</title>
   <link rel="icon" href="/favicon.png" type="image/png" sizes="32x32">
   <link rel="stylesheet" href="/style.css">
+  <script src="/audio-tools.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -108,6 +109,41 @@
             <button class="icon-button" data-command="repeat" title="Répéter la file" aria-label="Répéter la file" aria-pressed="false"><span data-icon="repeat"></span></button>
           </div>
           <p id="play-error" class="inline-error" hidden></p>
+        </section>
+
+        <section class="panel audio-tools" id="audio-tools" aria-labelledby="audio-tools-title">
+          <div class="audio-tools-header">
+            <h2 id="audio-tools-title">Analyse audio</h2>
+            <div class="spectrum-modes" role="group" aria-label="Vue du spectre">
+              <button type="button" data-spectrum-mode="bars" aria-pressed="true">Barres</button>
+              <button type="button" data-spectrum-mode="history" aria-pressed="false">Spectrogramme</button>
+            </div>
+          </div>
+          <div class="spectrum-plot">
+            <div class="spectrum-scale" aria-hidden="true"></div>
+            <div class="spectrum-chart">
+              <canvas width="576" height="144" role="img" aria-label="Spectre des fréquences en dBFS"></canvas>
+              <p class="spectrum-message" role="status">En attente du lecteur…</p>
+            </div>
+            <div class="spectrum-frequencies" aria-hidden="true"></div>
+          </div>
+          <details class="equalizer">
+            <summary>
+              <span data-icon="settings"></span><strong>Égaliseur</strong>
+              <span id="equalizer-status">À plat</span><span class="equalizer-chevron" data-icon="chevron"></span>
+            </summary>
+            <form id="equalizer-form">
+              <fieldset disabled>
+                <legend>Gain (dB)</legend>
+                <div class="equalizer-bands"></div>
+                <div class="equalizer-actions">
+                  <button class="button secondary" type="button" id="equalizer-reset">Remettre à plat</button>
+                  <button class="button primary" type="submit">Appliquer</button>
+                </div>
+              </fieldset>
+              <p class="equalizer-feedback" role="status" hidden></p>
+            </form>
+          </details>
         </section>
 
         <section class="sources" aria-labelledby="source-title">
