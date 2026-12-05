@@ -227,11 +227,18 @@ svg { width: 20px; height: 20px; display: block; flex: 0 0 auto; }
 #equalizer-status { margin-left: auto; color: var(--muted); font-size: .75rem; }
 #equalizer-form { padding: 2px 0 14px; }
 #equalizer-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-#equalizer-form legend { padding: 0; margin-bottom: 5px; color: var(--muted); font-size: .73rem; }
+.equalizer-gain-label { margin-bottom: 5px; color: var(--muted); font-size: .73rem; }
 .equalizer-bands { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px; padding: 8px 2px; border-radius: 9px; background: var(--soft); }
 .equalizer-band { display: grid; justify-items: center; gap: 5px; color: var(--muted); font-size: .69rem; text-align: center; font-variant-numeric: tabular-nums; }
 .equalizer-band output { color: var(--accent-text); font-weight: 730; }
 .equalizer-band input { display: block; writing-mode: vertical-lr; direction: rtl; width: 28px; max-width: 100%; height: 84px; margin: 0; accent-color: var(--progress-fill); cursor: pointer; }
+.stereo-balance { display: grid; margin-top: 12px; padding: 8px 10px 4px; background: var(--soft); border-radius: 9px; }
+.balance-heading { display: flex; flex-wrap: wrap; column-gap: 8px; align-items: baseline; justify-content: space-between; font-size: .77rem; font-weight: 720; }
+.balance-heading output { color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.balance-scale { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 7px; align-items: center; color: var(--muted); font-size: .69rem; }
+.balance-scale input { width: 100%; height: 28px; margin: 0; accent-color: var(--progress-fill); cursor: pointer; }
+#center-balance { display: flex; justify-self: end; min-height: 28px; font-size: .75rem; }
+#center-balance:disabled { opacity: .5; }
 .equalizer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; margin-top: 10px; }
 .equalizer-feedback { margin: 8px 0 0; color: var(--muted); font-size: .81rem; }
 .equalizer-feedback.error { color: var(--danger); }
