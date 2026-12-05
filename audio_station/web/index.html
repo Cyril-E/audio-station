@@ -279,234 +279,240 @@
       <a class="text-button connect-link" href="https://connect.raspberrypi.com/" target="_blank" rel="noopener">Ouvrir le bureau avec Raspberry Pi Connect <span data-icon="arrow"></span></a>
     </section>
 
-    <section id="settings" class="settings-stack" data-page hidden aria-label="Réglages">
-      <form class="panel work-panel" id="settings-form">
-        <h2>Identité de la station</h2>
-        <div class="settings-names">
-          <label><span class="stack-label">Nom de la pièce</span><input type="text" id="station-name" name="name" maxlength="50" autocomplete="off" required></label>
-          <label><span class="stack-label">Nom AirPlay</span><input type="text" id="airplay-name" name="airplayName" maxlength="50" autocomplete="off" required></label>
-          <label><span class="stack-label">Nom Bluetooth</span><input type="text" id="bluetooth-name" name="bluetoothName" maxlength="248" autocomplete="off" required></label>
-        </div>
-        <label class="check-row"><input type="checkbox" name="airplayEnabled"><span><strong>Activer AirPlay</strong><small>Affiche le récepteur AirPlay dans les sorties audio de vos appareils Apple.</small></span></label>
-        <button class="button primary" type="submit">Enregistrer</button>
-      </form>
-      <section class="panel work-panel detail-panel">
-        <h2>Apparence</h2>
-        <form id="appearance-form" class="fields" aria-label="Apparence de ce navigateur">
-          <label><span class="stack-label">Mode d’affichage</span><select name="mode">
-            <option value="system">Suivre le système</option>
-            <option value="light">Clair</option>
-            <option value="dark">Sombre</option>
-          </select></label>
-          <fieldset class="palette-options">
-            <legend class="stack-label">Palette de couleurs</legend>
-            <label class="palette-choice"><input type="radio" name="palette" value="maison" checked><span>Maison</span></label>
-            <label class="palette-choice"><input type="radio" name="palette" value="forest"><span>Forêt</span></label>
-            <label class="palette-choice"><input type="radio" name="palette" value="ocean"><span>Océan</span></label>
-            <label class="palette-choice"><input type="radio" name="palette" value="plum"><span>Prune</span></label>
-            <label class="palette-choice"><input type="radio" name="palette" value="sunset"><span>Terracotta</span></label>
-          </fieldset>
-        </form>
-      </section>
-      <section class="panel work-panel detail-panel">
-        <h2>Sortie audio</h2>
-        <dl><div><dt>Sortie configurée</dt><dd id="setting-output">—</dd></div></dl>
-        <form class="fields" id="outputs-form">
-          <label><span class="stack-label">Sortie locale</span><select name="device" id="audio-output" required disabled><option value="">Détection des sorties…</option></select></label>
-          <p class="settings-hint" id="outputs-status" role="status"></p>
-          <div class="settings-actions">
-            <button class="button primary" id="apply-output" type="submit" disabled>Utiliser cette sortie</button>
-            <button class="button secondary" id="refresh-outputs" type="button"><span data-icon="refresh"></span>Redétecter</button>
+    <section id="settings" class="settings-layout" data-page hidden aria-label="Réglages">
+      <section class="settings-column" aria-labelledby="hardware-settings-title">
+        <h2 id="hardware-settings-title">Matériel et réseau</h2>
+        <form class="panel work-panel" id="settings-form">
+          <h3>Identité de la station</h3>
+          <div class="settings-names">
+            <label><span class="stack-label">Nom de la pièce</span><input type="text" id="station-name" name="name" maxlength="50" autocomplete="off" required></label>
+            <label><span class="stack-label">Nom AirPlay</span><input type="text" id="airplay-name" name="airplayName" maxlength="50" autocomplete="off" required></label>
+            <label><span class="stack-label">Nom Bluetooth</span><input type="text" id="bluetooth-name" name="bluetoothName" maxlength="248" autocomplete="off" required></label>
           </div>
+          <label class="check-row"><input type="checkbox" name="airplayEnabled"><span><strong>Activer AirPlay</strong><small>Affiche le récepteur AirPlay dans les sorties audio de vos appareils Apple.</small></span></label>
+          <button class="button primary" type="submit">Enregistrer</button>
         </form>
-        <form class="audio-mixer fields" id="hardware-mixer-form" hidden>
-          <h3>Mixeur matériel</h3>
-          <label id="hardware-volume-field">
-            <span class="stack-label">Volume matériel <output id="hardware-volume-value" for="hardware-volume"></output></span>
-            <input id="hardware-volume" name="volume" type="range" min="0" max="100">
-          </label>
-          <label class="check-row" id="hardware-mute-field">
-            <input name="muted" type="checkbox">
-            <span><strong>Couper le son de cette sortie</strong></span>
-          </label>
-          <p class="settings-hint" id="hardware-mixer-status" role="status"></p>
-          <div class="settings-actions">
-            <button class="button secondary" type="submit">Enregistrer le mixeur</button>
-          </div>
-        </form>
-        <form class="airplay-output fields" id="airplay-output-form" hidden>
-          <h3>Enceintes AirPlay 2</h3>
-          <p class="settings-hint" id="airplay-output-status" role="status"></p>
-          <div id="airplay-output-choices" class="airplay-output-choices" role="group" aria-label="Enceintes AirPlay 2"></div>
-          <div class="settings-actions">
-            <button class="button secondary" type="button" id="discover-airplay-output">Détecter les enceintes</button>
-            <button class="button primary" type="submit" id="apply-airplay-output" disabled>Utiliser les enceintes choisies</button>
-            <button class="button secondary" type="button" id="clear-airplay-output" hidden>Retirer les enceintes sélectionnées</button>
-          </div>
-        </form>
-        <div class="matter-output fields" id="matter-output" hidden>
-          <h3>Matter Casting (bêta)</h3>
-          <p class="settings-hint" id="matter-output-status" role="status"></p>
-          <label id="matter-destination-field" hidden><span class="stack-label">Récepteur Matter</span><select id="matter-destination"></select></label>
-          <div class="settings-actions">
-            <button type="button" class="button secondary" id="discover-matter">Détecter les récepteurs</button>
-            <button type="button" class="button primary" id="connect-matter" hidden>Associer le récepteur</button>
-            <button type="button" class="button secondary" id="cancel-matter" hidden>Annuler</button>
-          </div>
-          <form class="fields" id="matter-pin-form" hidden>
-            <label><span class="stack-label">Code affiché sur le récepteur</span>
-              <input id="matter-pin" type="text" inputmode="numeric" autocomplete="off" pattern="[0-9]{1,8}" maxlength="8" required>
-            </label>
-            <div class="settings-actions"><button class="button primary" type="submit">Vérifier le code</button></div>
-          </form>
-        </div>
-      </section>
-      <section class="panel work-panel detail-panel">
-        <h2>Bibliothèque</h2>
-        <dl><div><dt>Dossier indexé</dt><dd id="setting-music">—</dd></div><div><dt>Moteur audio</dt><dd id="setting-engine">—</dd></div></dl>
-        <button class="button secondary" data-command="update"><span data-icon="refresh"></span>Indexer la bibliothèque</button>
-      </section>
-      <section class="panel work-panel detail-panel">
-        <h2>Bibliothèques réseau</h2>
-        <div class="results" id="network-libraries"></div>
-        <form class="fields" id="network-library-form">
-          <label><span class="stack-label">Nom du partage</span><input name="name" type="text" placeholder="Musique du NAS" maxlength="50" required></label>
-          <label><span class="stack-label">Adresse SMB ou NFS</span><input name="address" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="smb://nas.local/Musique" maxlength="2048" required></label>
-          <details class="settings-hint" id="smb-credentials">
-            <summary>Identifiants SMB</summary>
-            <div class="fields">
-              <label><span class="stack-label">Utilisateur SMB</span><input name="username" type="text" autocomplete="off" autocapitalize="none" maxlength="128"></label>
-              <label><span class="stack-label">Mot de passe SMB</span><input name="password" type="password" autocomplete="new-password" maxlength="256"></label>
+        <section class="panel work-panel detail-panel">
+          <h3>Sortie audio</h3>
+          <dl><div><dt>Sortie configurée</dt><dd id="setting-output">—</dd></div></dl>
+          <form class="fields" id="outputs-form">
+            <label><span class="stack-label">Sortie locale</span><select name="device" id="audio-output" required disabled><option value="">Détection des sorties…</option></select></label>
+            <p class="settings-hint" id="outputs-status" role="status"></p>
+            <div class="settings-actions">
+              <button class="button primary" id="apply-output" type="submit" disabled>Utiliser cette sortie</button>
+              <button class="button secondary" id="refresh-outputs" type="button"><span data-icon="refresh"></span>Redétecter</button>
             </div>
-          </details>
-          <p class="inline-error" id="network-library-error" role="alert" hidden></p>
-          <button class="button primary" type="submit">Ajouter le partage</button>
-        </form>
+          </form>
+          <form class="audio-mixer fields" id="hardware-mixer-form" hidden>
+            <h4>Mixeur matériel</h4>
+            <label id="hardware-volume-field">
+              <span class="stack-label">Volume matériel <output id="hardware-volume-value" for="hardware-volume"></output></span>
+              <input id="hardware-volume" name="volume" type="range" min="0" max="100">
+            </label>
+            <label class="check-row" id="hardware-mute-field">
+              <input name="muted" type="checkbox">
+              <span><strong>Couper le son de cette sortie</strong></span>
+            </label>
+            <p class="settings-hint" id="hardware-mixer-status" role="status"></p>
+            <div class="settings-actions">
+              <button class="button secondary" type="submit">Enregistrer le mixeur</button>
+            </div>
+          </form>
+          <form class="airplay-output fields" id="airplay-output-form" hidden>
+            <h4>Enceintes AirPlay 2</h4>
+            <p class="settings-hint" id="airplay-output-status" role="status"></p>
+            <div id="airplay-output-choices" class="airplay-output-choices" role="group" aria-label="Enceintes AirPlay 2"></div>
+            <div class="settings-actions">
+              <button class="button secondary" type="button" id="discover-airplay-output">Détecter les enceintes</button>
+              <button class="button primary" type="submit" id="apply-airplay-output" disabled>Utiliser les enceintes choisies</button>
+              <button class="button secondary" type="button" id="clear-airplay-output" hidden>Retirer les enceintes sélectionnées</button>
+            </div>
+          </form>
+          <div class="matter-output fields" id="matter-output" hidden>
+            <h4>Matter Casting (bêta)</h4>
+            <p class="settings-hint" id="matter-output-status" role="status"></p>
+            <label id="matter-destination-field" hidden><span class="stack-label">Récepteur Matter</span><select id="matter-destination"></select></label>
+            <div class="settings-actions">
+              <button type="button" class="button secondary" id="discover-matter">Détecter les récepteurs</button>
+              <button type="button" class="button primary" id="connect-matter" hidden>Associer le récepteur</button>
+              <button type="button" class="button secondary" id="cancel-matter" hidden>Annuler</button>
+            </div>
+            <form class="fields" id="matter-pin-form" hidden>
+              <label><span class="stack-label">Code affiché sur le récepteur</span>
+                <input id="matter-pin" type="text" inputmode="numeric" autocomplete="off" pattern="[0-9]{1,8}" maxlength="8" required>
+              </label>
+              <div class="settings-actions"><button class="button primary" type="submit">Vérifier le code</button></div>
+            </form>
+          </div>
+        </section>
+        <section class="panel work-panel detail-panel" id="system-settings" hidden>
+          <h3>Système</h3>
+          <p class="settings-hint" id="restart-status" role="status"></p>
+          <button class="button secondary" id="restart-station" type="button" aria-describedby="restart-status">
+            <span data-icon="refresh" aria-hidden="true"></span>Redémarrer
+          </button>
+        </section>
+        <section class="panel work-panel detail-panel">
+          <h3>Bibliothèques réseau</h3>
+          <div class="results" id="network-libraries"></div>
+          <form class="fields" id="network-library-form">
+            <label><span class="stack-label">Nom du partage</span><input name="name" type="text" placeholder="Musique du NAS" maxlength="50" required></label>
+            <label><span class="stack-label">Adresse SMB ou NFS</span><input name="address" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="smb://nas.local/Musique" maxlength="2048" required></label>
+            <details class="settings-hint" id="smb-credentials">
+              <summary>Identifiants SMB</summary>
+              <div class="fields">
+                <label><span class="stack-label">Utilisateur SMB</span><input name="username" type="text" autocomplete="off" autocapitalize="none" maxlength="128"></label>
+                <label><span class="stack-label">Mot de passe SMB</span><input name="password" type="password" autocomplete="new-password" maxlength="256"></label>
+              </div>
+            </details>
+            <p class="inline-error" id="network-library-error" role="alert" hidden></p>
+            <button class="button primary" type="submit">Ajouter le partage</button>
+          </form>
+        </section>
+        <section class="panel work-panel detail-panel">
+          <h3>Serveurs DLNA / UPnP</h3>
+          <div class="results" id="saved-dlna"></div>
+          <button class="button secondary" type="button" id="discover-dlna"><span data-icon="search"></span>Détecter les serveurs</button>
+          <p class="settings-hint" id="dlna-discovery-status" role="status"></p>
+          <div class="results" id="discovered-dlna"></div>
+        </section>
+        <section class="panel work-panel detail-panel" id="smb-settings" hidden>
+          <h3>Partage réseau des fichiers déposés</h3>
+          <p class="settings-hint">Ouvrez le dossier du Pi depuis le Finder ou un autre client SMB.</p>
+          <div class="fields" id="smb-connection" hidden>
+            <label><span class="stack-label">Adresse SMB</span><input type="text" id="smb-address" readonly></label>
+            <label><span class="stack-label">Nom d’utilisateur SMB</span><input type="text" id="smb-user" readonly></label>
+            <label id="smb-password-field" hidden><span class="stack-label">Mot de passe à copier</span><input type="text" id="smb-password" readonly autocomplete="off" spellcheck="false"></label>
+          </div>
+          <p class="settings-hint" id="smb-status" role="status"></p>
+          <p class="inline-error" id="smb-error" role="alert" hidden></p>
+          <div class="settings-actions">
+            <button class="button primary" type="button" id="smb-enable">Activer le partage SMB</button>
+            <button class="button secondary" type="button" id="smb-show-password" hidden>Afficher le mot de passe</button>
+            <button class="button secondary" type="button" id="smb-disable" hidden>Désactiver le partage SMB</button>
+          </div>
+        </section>
       </section>
-      <section class="panel work-panel detail-panel">
-        <h2>Serveurs DLNA / UPnP</h2>
-        <div class="results" id="saved-dlna"></div>
-        <button class="button secondary" type="button" id="discover-dlna"><span data-icon="search"></span>Détecter les serveurs</button>
-        <p class="settings-hint" id="dlna-discovery-status" role="status"></p>
-        <div class="results" id="discovered-dlna"></div>
-      </section>
-      <section class="panel work-panel detail-panel" id="updates" aria-labelledby="update-heading">
-        <h2 id="update-heading" tabindex="-1">Mises à jour</h2>
-        <dl><div><dt>Version installée</dt><dd id="installed-version">—</dd></div><div><dt>Dernière version GitHub</dt><dd id="latest-version">—</dd></div></dl>
-        <p class="settings-hint" id="update-status" role="status"></p>
-        <div class="settings-actions">
-          <button class="button secondary" id="check-update" type="button"><span data-icon="refresh"></span>Vérifier</button>
-          <button class="button primary" id="install-update" type="button" hidden>Installer la mise à jour</button>
-        </div>
-      </section>
-      <section class="panel work-panel detail-panel" id="system-settings" hidden>
-        <h2>Système</h2>
-        <p class="settings-hint" id="restart-status" role="status"></p>
-        <button class="button secondary" id="restart-station" type="button" aria-describedby="restart-status">
-          <span data-icon="refresh" aria-hidden="true"></span>Redémarrer
-        </button>
-      </section>
-      <section class="panel work-panel" id="backup-settings">
-        <h2>Sauvegarde des réglages</h2>
-        <p class="settings-hint">Enregistre l’identité, la sortie audio, les bibliothèques et l’apparence. Les mots de passe et le jeton MCP restent sur la station.</p>
-        <div class="settings-actions">
-          <button class="button secondary" id="export-settings" type="button">Télécharger les réglages</button>
-        </div>
-        <form class="fields" id="restore-settings-form">
-          <label><span class="stack-label">Fichier de sauvegarde JSON</span><input name="backup" type="file" accept=".json,application/json" required></label>
-          <button class="button secondary" type="submit">Restaurer les réglages</button>
-        </form>
-        <p class="inline-error" id="backup-error" role="status" hidden></p>
-      </section>
-      <section class="panel work-panel" id="station-discovery-settings">
-        <h2>Stations sur le réseau</h2>
-        <button class="button secondary" id="scan-stations" type="button">Détecter les stations</button>
-        <p class="settings-hint" id="station-discovery-status" role="status" hidden></p>
-        <ul class="station-peers" id="station-peers"></ul>
-        <p class="settings-hint" id="station-share-sent" role="status" hidden></p>
-        <div class="station-share-receive" id="station-share-receiver" aria-labelledby="station-share-receive-title" hidden>
-          <h3 id="station-share-receive-title">Recevoir des réglages</h3>
-          <button class="button secondary" id="share-receive" type="button">Créer un code de réception</button>
-          <div class="fields" id="share-waiting" hidden>
-            <div id="share-code-field" hidden>
-              <label for="share-code">Code de réception</label>
-              <div class="settings-actions share-code-actions">
-                <input id="share-code" type="text" readonly autocomplete="off" spellcheck="false" aria-describedby="share-expiry">
-                <button class="button secondary" id="share-copy" type="button">Copier le code</button>
+      <section class="settings-column" aria-labelledby="software-settings-title">
+        <h2 id="software-settings-title">Logiciel</h2>
+        <section class="panel work-panel detail-panel">
+          <h3>Apparence</h3>
+          <form id="appearance-form" class="fields" aria-label="Apparence de ce navigateur">
+            <label><span class="stack-label">Mode d’affichage</span><select name="mode">
+              <option value="system">Suivre le système</option>
+              <option value="light">Clair</option>
+              <option value="dark">Sombre</option>
+            </select></label>
+            <fieldset class="palette-options">
+              <legend class="stack-label">Palette de couleurs</legend>
+              <label class="palette-choice"><input type="radio" name="palette" value="maison" checked><span>Maison</span></label>
+              <label class="palette-choice"><input type="radio" name="palette" value="forest"><span>Forêt</span></label>
+              <label class="palette-choice"><input type="radio" name="palette" value="ocean"><span>Océan</span></label>
+              <label class="palette-choice"><input type="radio" name="palette" value="plum"><span>Prune</span></label>
+              <label class="palette-choice"><input type="radio" name="palette" value="sunset"><span>Terracotta</span></label>
+            </fieldset>
+          </form>
+        </section>
+        <section class="panel work-panel" id="account-settings" hidden>
+          <h3>Compte</h3>
+          <label class="check-row"><input type="checkbox" id="remember-session"><span><strong>Rester connecté sur cet appareil</strong><small>Conserve la session pendant un an sur ce navigateur, même après un redémarrage du Pi.</small></span></label>
+          <form class="fields" id="change-password-form">
+            <label><span class="stack-label">Mot de passe actuel</span><input name="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
+            <label><span class="stack-label">Nouveau mot de passe</span><input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+            <label><span class="stack-label">Confirmer le nouveau mot de passe</span><input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+            <p class="settings-hint">Choisissez au moins 12 caractères.</p>
+            <p class="inline-error" id="password-error" role="alert" hidden></p>
+            <div class="settings-actions">
+              <button class="button primary" type="submit">Modifier le mot de passe</button>
+              <button class="button secondary" type="button" data-logout>Se déconnecter</button>
+            </div>
+          </form>
+        </section>
+        <section class="panel work-panel detail-panel">
+          <h3>Bibliothèque</h3>
+          <dl><div><dt>Dossier indexé</dt><dd id="setting-music">—</dd></div><div><dt>Moteur audio</dt><dd id="setting-engine">—</dd></div></dl>
+          <button class="button secondary" data-command="update"><span data-icon="refresh"></span>Indexer la bibliothèque</button>
+        </section>
+        <section class="panel work-panel detail-panel" id="updates" aria-labelledby="update-heading">
+          <h3 id="update-heading" tabindex="-1">Mises à jour</h3>
+          <dl><div><dt>Version installée</dt><dd id="installed-version">—</dd></div><div><dt>Dernière version GitHub</dt><dd id="latest-version">—</dd></div></dl>
+          <p class="settings-hint" id="update-status" role="status"></p>
+          <div class="settings-actions">
+            <button class="button secondary" id="check-update" type="button"><span data-icon="refresh"></span>Vérifier</button>
+            <button class="button primary" id="install-update" type="button" hidden>Installer la mise à jour</button>
+          </div>
+        </section>
+        <section class="panel work-panel" id="backup-settings">
+          <h3>Sauvegarde des réglages</h3>
+          <p class="settings-hint">Enregistre l’identité, la sortie audio, les bibliothèques et l’apparence. Les mots de passe et le jeton MCP restent sur la station.</p>
+          <div class="settings-actions">
+            <button class="button secondary" id="export-settings" type="button">Télécharger les réglages</button>
+          </div>
+          <form class="fields" id="restore-settings-form">
+            <label><span class="stack-label">Fichier de sauvegarde JSON</span><input name="backup" type="file" accept=".json,application/json" required></label>
+            <button class="button secondary" type="submit">Restaurer les réglages</button>
+          </form>
+          <p class="inline-error" id="backup-error" role="status" hidden></p>
+        </section>
+        <section class="panel work-panel" id="station-discovery-settings">
+          <h3>Stations sur le réseau</h3>
+          <button class="button secondary" id="scan-stations" type="button">Détecter les stations</button>
+          <p class="settings-hint" id="station-discovery-status" role="status" hidden></p>
+          <ul class="station-peers" id="station-peers"></ul>
+          <p class="settings-hint" id="station-share-sent" role="status" hidden></p>
+          <div class="station-share-receive" id="station-share-receiver" aria-labelledby="station-share-receive-title" hidden>
+            <h4 id="station-share-receive-title">Recevoir des réglages</h4>
+            <button class="button secondary" id="share-receive" type="button">Créer un code de réception</button>
+            <div class="fields" id="share-waiting" hidden>
+              <div id="share-code-field" hidden>
+                <label for="share-code">Code de réception</label>
+                <div class="settings-actions share-code-actions">
+                  <input id="share-code" type="text" readonly autocomplete="off" spellcheck="false" aria-describedby="share-expiry">
+                  <button class="button secondary" id="share-copy" type="button">Copier le code</button>
+                </div>
+              </div>
+              <p class="settings-hint" id="share-waiting-help"></p>
+              <p class="settings-hint" id="share-expiry"></p>
+              <div><button class="button secondary" id="share-cancel" type="button">Annuler le code</button></div>
+            </div>
+            <div class="fields" id="share-incoming" hidden>
+              <p id="share-incoming-source" role="status"></p>
+              <ul class="station-share-preview" id="share-incoming-contents" aria-label="Réglages proposés"></ul>
+              <div class="settings-actions">
+                <button class="button primary" id="share-accept" type="button">Accepter les réglages</button>
+                <button class="button secondary" id="share-refuse" type="button">Refuser</button>
               </div>
             </div>
-            <p class="settings-hint" id="share-waiting-help"></p>
-            <p class="settings-hint" id="share-expiry"></p>
-            <div><button class="button secondary" id="share-cancel" type="button">Annuler le code</button></div>
+            <p class="settings-hint" id="share-receive-feedback" role="status" hidden></p>
+            <p class="inline-error" id="share-receive-error" role="alert" hidden></p>
           </div>
-          <div class="fields" id="share-incoming" hidden>
-            <p id="share-incoming-source" role="status"></p>
-            <ul class="station-share-preview" id="share-incoming-contents" aria-label="Réglages proposés"></ul>
-            <div class="settings-actions">
-              <button class="button primary" id="share-accept" type="button">Accepter les réglages</button>
-              <button class="button secondary" id="share-refuse" type="button">Refuser</button>
-            </div>
-          </div>
-          <p class="settings-hint" id="share-receive-feedback" role="status" hidden></p>
-          <p class="inline-error" id="share-receive-error" role="alert" hidden></p>
-        </div>
-      </section>
-      <section class="panel work-panel" id="mcp-settings" hidden>
-        <h2>Pilotage par un agent IA</h2>
-        <p class="settings-hint">Utilisez l’adresse MCP et un jeton pour connecter un agent du réseau local.</p>
-        <label><span class="stack-label">Adresse MCP</span><input type="text" id="mcp-address" readonly></label>
-        <p id="mcp-state" class="settings-hint" role="status"></p>
-        <div class="settings-actions">
-          <button class="button secondary" id="mcp-rotate" type="button">Créer un jeton</button>
-          <button class="button secondary" id="mcp-disable" type="button" hidden>Désactiver l’accès MCP</button>
-        </div>
-        <label id="mcp-token-field" hidden><span class="stack-label">Nouveau jeton à copier maintenant</span><input type="text" id="mcp-token" readonly autocomplete="off" spellcheck="false"></label>
-      </section>
-      <section class="panel work-panel detail-panel" id="smb-settings" hidden>
-        <h2>Partage réseau des fichiers déposés</h2>
-        <p class="settings-hint">Ouvrez le dossier du Pi depuis le Finder ou un autre client SMB.</p>
-        <div class="fields" id="smb-connection" hidden>
-          <label><span class="stack-label">Adresse SMB</span><input type="text" id="smb-address" readonly></label>
-          <label><span class="stack-label">Nom d’utilisateur SMB</span><input type="text" id="smb-user" readonly></label>
-          <label id="smb-password-field" hidden><span class="stack-label">Mot de passe à copier</span><input type="text" id="smb-password" readonly autocomplete="off" spellcheck="false"></label>
-        </div>
-        <p class="settings-hint" id="smb-status" role="status"></p>
-        <p class="inline-error" id="smb-error" role="alert" hidden></p>
-        <div class="settings-actions">
-          <button class="button primary" type="button" id="smb-enable">Activer le partage SMB</button>
-          <button class="button secondary" type="button" id="smb-show-password" hidden>Afficher le mot de passe</button>
-          <button class="button secondary" type="button" id="smb-disable" hidden>Désactiver le partage SMB</button>
-        </div>
-      </section>
-      <section class="panel work-panel detail-panel" id="player-api-settings" hidden>
-        <h2>API de lecture</h2>
-        <p class="settings-hint">Connectez une télécommande, un logiciel domotique ou un écran externe avec un jeton par appareil. <a class="text-button" href="https://github.com/Cyril-E/audio-station/blob/main/docs/api.md" target="_blank" rel="noopener">Documentation de l’API</a></p>
-        <fieldset id="player-api-controls" aria-label="Accès des appareils">
-          <label><span class="stack-label">Adresse de l’API</span><input type="text" id="player-api-address" readonly></label>
-          <form id="player-api-form" class="fields">
-            <label><span class="stack-label">Nom du périphérique</span><input type="text" name="name" maxlength="80" autocomplete="off" required></label>
-            <button class="button secondary" type="submit">Créer un jeton d’API</button>
-          </form>
-          <label id="player-api-token-field" hidden><span class="stack-label">Jeton à copier maintenant</span><input type="text" id="player-api-token" readonly autocomplete="off" spellcheck="false"></label>
-          <p id="player-api-feedback" class="settings-hint" role="status" hidden></p>
-          <p id="player-api-error" class="inline-error" role="alert" hidden></p>
-          <ul id="player-api-devices" class="player-api-devices" aria-label="Périphériques autorisés"></ul>
-        </fieldset>
-      </section>
-      <section class="panel work-panel" id="account-settings" hidden>
-        <h2>Compte</h2>
-        <label class="check-row"><input type="checkbox" id="remember-session"><span><strong>Rester connecté sur cet appareil</strong><small>Conserve la session pendant un an sur ce navigateur, même après un redémarrage du Pi.</small></span></label>
-        <form class="fields" id="change-password-form">
-          <label><span class="stack-label">Mot de passe actuel</span><input name="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
-          <label><span class="stack-label">Nouveau mot de passe</span><input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
-          <label><span class="stack-label">Confirmer le nouveau mot de passe</span><input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
-          <p class="settings-hint">Choisissez au moins 12 caractères.</p>
-          <p class="inline-error" id="password-error" role="alert" hidden></p>
+        </section>
+        <section class="panel work-panel detail-panel" id="player-api-settings" hidden>
+          <h3>API de lecture</h3>
+          <p class="settings-hint">Connectez une télécommande, un logiciel domotique ou un écran externe avec un jeton par appareil. <a class="text-button" href="https://github.com/Cyril-E/audio-station/blob/main/docs/api.md" target="_blank" rel="noopener">Documentation de l’API</a></p>
+          <fieldset id="player-api-controls" aria-label="Accès des appareils">
+            <label><span class="stack-label">Adresse de l’API</span><input type="text" id="player-api-address" readonly></label>
+            <form id="player-api-form" class="fields">
+              <label><span class="stack-label">Nom du périphérique</span><input type="text" name="name" maxlength="80" autocomplete="off" required></label>
+              <button class="button secondary" type="submit">Créer un jeton d’API</button>
+            </form>
+            <label id="player-api-token-field" hidden><span class="stack-label">Jeton à copier maintenant</span><input type="text" id="player-api-token" readonly autocomplete="off" spellcheck="false"></label>
+            <p id="player-api-feedback" class="settings-hint" role="status" hidden></p>
+            <p id="player-api-error" class="inline-error" role="alert" hidden></p>
+            <ul id="player-api-devices" class="player-api-devices" aria-label="Périphériques autorisés"></ul>
+          </fieldset>
+        </section>
+        <section class="panel work-panel" id="mcp-settings" hidden>
+          <h3>Pilotage par un agent IA</h3>
+          <p class="settings-hint">Utilisez l’adresse MCP et un jeton pour connecter un agent du réseau local.</p>
+          <label><span class="stack-label">Adresse MCP</span><input type="text" id="mcp-address" readonly></label>
+          <p id="mcp-state" class="settings-hint" role="status"></p>
           <div class="settings-actions">
-            <button class="button primary" type="submit">Modifier le mot de passe</button>
-            <button class="button secondary" type="button" data-logout>Se déconnecter</button>
+            <button class="button secondary" id="mcp-rotate" type="button">Créer un jeton</button>
+            <button class="button secondary" id="mcp-disable" type="button" hidden>Désactiver l’accès MCP</button>
           </div>
-        </form>
+          <label id="mcp-token-field" hidden><span class="stack-label">Nouveau jeton à copier maintenant</span><input type="text" id="mcp-token" readonly autocomplete="off" spellcheck="false"></label>
+        </section>
       </section>
     </section>
   </main>
