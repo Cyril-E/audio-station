@@ -29,7 +29,7 @@ from .player_api import PLAYER_API_PATH, PlayerApi
 from .sharing import MAX_OFFER_SIZE, OFFER_PATH, SettingsSharing
 from .smb_share import ShareError, share_action, share_status
 from .station import QUEUE_LIMIT, QUEUE_PAGE, Station, StationError, flag, integer, read_json, save_json, station_name
-from .updates import UpdateError, current_version, request_update, update_status
+from .updates import UpdateError, current_version, request_restart, request_update, restart_status, update_status
 
 
 LOG = logging.getLogger(__name__)
@@ -133,6 +133,7 @@ class Request(BaseHTTPRequestHandler):
     def _state(self):
         return {**self.server.station.snapshot(), "version": self.server.version,
                 "matterCasting": self.server.matter_casting.status(),
+                "restart": restart_status(self.server.state_dir, demo=self.server.demo),
                 "podcastRevision": self.server.podcast_library.revision}
 
     def _authorize(self):
@@ -507,8 +508,16 @@ class Request(BaseHTTPRequestHandler):
         elif self.path == "/api/outputs":
             self._json(station.select_output(data))
             return
+        elif self.path == "/api/outputs/mixer":
+            if self.server.demo:
+                raise StationError("Le mixeur matériel nécessite une sortie ALSA.", 409)
+            self._json(station.change_hardware_mixer(data))
+            return
         elif self.path == "/api/update":
             self._json(request_update(self.server.state_dir, data, demo=self.server.demo))
+            return
+        elif self.path == "/api/restart":
+            self._json(request_restart(self.server.state_dir, demo=self.server.demo), 202)
             return
         elif self.path == "/api/network-libraries":
             if self.server.demo:
@@ -622,6 +631,7 @@ def _options():
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--desktop", action="store_true")
     parser.add_argument("--bluetooth", action="store_true", default=os.environ.get("AUDIO_STATION_BLUETOOTH") == "1")
+    parser.add_argument("--bluetooth-relay", default=os.environ.get("AUDIO_STATION_BLUETOOTH_RELAY"), metavar="SOCKET")
     audio_backends = ("alsa", "pulse", "null")
     parser.add_argument("--audio-backend", choices=audio_backends,
                         default=os.environ.get("AUDIO_STATION_AUDIO_BACKEND"))
@@ -654,7 +664,7 @@ def main():
             runtime = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="as-", dir="/tmp")))
             station = Station(state=args.state.resolve(), runtime=runtime, music=args.music.resolve(),
                               name=name, device=args.device, desktop=args.desktop, backend=args.audio_backend,
-                              bluetooth=args.bluetooth)
+                              bluetooth=args.bluetooth, bluetooth_relay=args.bluetooth_relay)
             hooks = resources.enter_context(Hooks(str(station.hook_endpoint), HookHandler))
             hooks.station = station
             threading.Thread(target=hooks.serve_forever, daemon=True).start()

@@ -172,6 +172,7 @@ let matterChoices = "";
 let outputBusy = false;
 let releaseInfo = null;
 let updateBusy = false;
+let restartBusy = false;
 let updateRequest = 0;
 let lastUpdateCheck = -Infinity;
 const updateCheckInterval = 3 * 60 * 1000;
@@ -267,6 +268,7 @@ function applySession(result) {
     lastUpdateCheck = -Infinity;
     text("#update-status", "");
     renderUpdate();
+    renderRestart();
     networkLibraries = dlnaLibraries = discoveredDlna = [];
     libraryVersion++;
     library = { path: "", query: "", offset: 0, rows: [], directories: [] };
@@ -352,6 +354,21 @@ function renderOutputs() {
   $("#apply-output").disabled = select.disabled || !select.value ||
     (select.value === outputInfo.current && !state?.airplayOutput?.selected.length);
   $("#refresh-outputs").disabled = outputBusy;
+  const mixer = $("#hardware-mixer-form");
+  mixer.hidden = !outputInfo?.mixer || select.value !== outputInfo.current;
+  for (const field of mixer.elements) field.disabled = outputBusy;
+}
+
+function displayHardwareMixer(mixer) {
+  const form = $("#hardware-mixer-form");
+  $("#hardware-volume-field").hidden = mixer?.volume == null;
+  $("#hardware-mute-field").hidden = mixer?.muted == null;
+  if (mixer?.volume != null) {
+    form.elements.volume.value = String(mixer.volume);
+    fill(form.elements.volume);
+    text("#hardware-volume-value", `${mixer.volume} %`);
+  }
+  form.elements.muted.checked = Boolean(mixer?.muted);
 }
 
 function displayOutputs(result) {
@@ -362,6 +379,8 @@ function displayOutputs(result) {
     : [new Option("Aucune sortie détectée", "")]));
   if (result.current) select.value = result.current;
   text("#outputs-status", result.error || "");
+  text("#hardware-mixer-status", "");
+  displayHardwareMixer(result.mixer);
   renderOutputs();
 }
 
@@ -380,6 +399,33 @@ async function detectOutputs(device) {
     }
   } catch (error) {
     text("#outputs-status", error.message);
+  } finally {
+    outputBusy = false;
+    renderOutputs();
+  }
+}
+
+async function saveHardwareMixer(event) {
+  event.preventDefault();
+  if (outputBusy || !outputInfo?.mixer) return;
+  const { current, mixer } = outputInfo;
+  const fields = event.currentTarget.elements;
+  const data = { device: current };
+  if (mixer.volume != null && Number(fields.volume.value) !== mixer.volume) data.volume = Number(fields.volume.value);
+  if (mixer.muted != null && fields.muted.checked !== mixer.muted) data.muted = fields.muted.checked;
+  if (Object.keys(data).length === 1) return;
+
+  outputBusy = true;
+  renderOutputs();
+  text("#hardware-mixer-status", "Application du réglage…");
+  try {
+    const result = await api("/api/outputs/mixer", data);
+    if (!canUseStation() || outputInfo?.current !== current) return;
+    outputInfo.mixer = result;
+    displayHardwareMixer(result);
+    text("#hardware-mixer-status", "Réglage enregistré pour cette sortie.");
+  } catch (error) {
+    text("#hardware-mixer-status", error.message);
   } finally {
     outputBusy = false;
     renderOutputs();
@@ -524,9 +570,35 @@ function renderUpdate() {
   text("#latest-version", latest || "—");
   const button = $("#install-update");
   button.hidden = !available || !releaseInfo.canInstall;
-  button.disabled = updateBusy || updating;
+  button.disabled = updateBusy || updating || Boolean(state?.restart?.pending);
   button.textContent = latest ? `Installer v${latest}` : "Installer la mise à jour";
   $("#check-update").disabled = updateBusy || updating;
+}
+
+function renderRestart() {
+  const { target, busy, pending, error } = state?.restart || {};
+  $("#system-settings").hidden = !target;
+  $("#restart-station").disabled = restartBusy || Boolean(busy) || updateBusy || updateInProgress();
+  text("#restart-status", error || (pending ? "Redémarrage en cours…" : ""));
+}
+
+async function restartStation() {
+  const target = state?.restart?.target;
+  if (!target || $("#restart-station").disabled) return;
+  const label = target === "container" ? "le conteneur de cette station" : "cette machine";
+  if (!window.confirm(`Redémarrer ${label} ? La lecture sera interrompue.`)) return;
+  restartBusy = true;
+  renderRestart();
+  try {
+    const result = await api("/api/restart", {});
+    if (canUseStation() && state) state.restart = result;
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    restartBusy = false;
+    renderRestart();
+    renderUpdate();
+  }
 }
 
 async function inspectUpdate(install = false) {
@@ -534,6 +606,7 @@ async function inspectUpdate(install = false) {
   const request = ++updateRequest;
   updateBusy = true;
   renderUpdate();
+  renderRestart();
   if (!updateInProgress()) text("#update-status", install ? "Demande d’installation…" : "Vérification sur GitHub…");
   try {
     const result = await api("/api/update", install ? { version: releaseInfo.latest } : undefined);
@@ -548,6 +621,7 @@ async function inspectUpdate(install = false) {
       updateBusy = false;
       lastUpdateCheck = performance.now();
       renderUpdate();
+      renderRestart();
     }
   }
 }
@@ -867,6 +941,7 @@ function render() {
   setConnection(true);
   text("#room-name", state.name);
   renderUpdate();
+  renderRestart();
   const bluetooth = state.bluetooth?.active;
   const ytcast = state.ytcast?.active;
   const airplayName = state.airplayName ?? state.name;
@@ -2245,6 +2320,11 @@ $("#outputs-form").addEventListener("submit", (event) => {
   event.preventDefault();
   detectOutputs($("#audio-output").value);
 });
+$("#hardware-volume").addEventListener("input", (event) => {
+  fill(event.currentTarget);
+  text("#hardware-volume-value", `${event.currentTarget.value} %`);
+});
+$("#hardware-mixer-form").addEventListener("submit", saveHardwareMixer);
 $("#discover-airplay-output").addEventListener("click", () => changeAirplayOutput("discover"));
 $("#discover-matter").addEventListener("click", () => matterAction("discover"));
 $("#matter-destination").addEventListener("change", renderMatterCasting);
@@ -2269,6 +2349,7 @@ $("#airplay-output-form").addEventListener("submit", (event) => {
 });
 $("#check-update").addEventListener("click", () => inspectUpdate());
 $("#install-update").addEventListener("click", () => inspectUpdate(true));
+$("#restart-station").addEventListener("click", restartStation);
 $("#podcast-search").addEventListener("submit", (event) => {
   event.preventDefault();
   const fields = event.currentTarget.elements;

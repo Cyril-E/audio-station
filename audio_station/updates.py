@@ -217,10 +217,18 @@ def _installation():
     return None
 
 
-def _can_install(state_dir):
-    installation = _installation()
+def _can_install(state_dir, installation):
     return (state_dir is not None and installation is not None and installation[0] == os.geteuid()
             and UPDATE_PATH.is_file() and os.access(REQUEST_DIR, os.W_OK | os.X_OK))
+
+
+def _boot_marker():
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        init_start = Path("/proc/1/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return ""
+    return f"{boot}:{init_start}"
 
 
 def _job_status():
@@ -234,13 +242,26 @@ def _job_status():
     if (result.get("status") == "installing" and isinstance(timestamp, (int, float))
             and time.time() - timestamp <= INSTALL_TIMEOUT + 90):
         return "installing", result.get("message", "")
+    if (result.get("status") == "restarting" and isinstance(timestamp, (int, float))
+            and time.time() - timestamp <= 60 and result.get("boot") == _boot_marker()):
+        return "restarting", result.get("message", "")
     if (REQUEST_DIR / REQUEST_NAME).exists():
         return "queued", "Mise à jour en attente."
     if result.get("status") == "installing":
         return "error", "L’installation a été interrompue."
-    if result.get("status") in {"installed", "error"}:
+    if result.get("status") in {"installed", "error", "restart_error"}:
         return result["status"], result.get("message", "")
     return "idle", ""
+
+
+def restart_status(state_dir, *, demo=False):
+    installation = _installation() if not demo else None
+    if not _can_install(state_dir, installation):
+        return {"target": None, "busy": False, "pending": False, "error": ""}
+    status, message = _job_status()
+    target = "container" if installation[1] == ["--lxc"] else "station"
+    return {"target": target, "busy": status in {"queued", "installing", "restarting"},
+            "pending": status == "restarting", "error": message if status == "restart_error" else ""}
 
 
 def update_status(state_dir, *, demo=False):
@@ -248,43 +269,53 @@ def update_status(state_dir, *, demo=False):
         return {"version": current_version(), "latest": None, "available": False,
                 "canInstall": False, "status": "idle",
                 "message": "Les mises à jour sont disponibles sur le Raspberry Pi."}
-    can_install = _can_install(state_dir)
+    can_install = _can_install(state_dir, _installation())
     status, message = _job_status() if can_install else ("idle", "")
     release, network_error = _latest()
     latest = release.version if release else None
     available = bool(latest and _version(latest) > _version(current_version()))
     if available and not can_install:
         message = "Installez la nouvelle version avec la commande GitHub sur la station."
+    if status == "restart_error":
+        status, message = "idle", ""
     return {"version": current_version(), "latest": latest, "available": available,
             "canInstall": can_install, "status": status, "message": message or network_error}
 
 
-def _enqueue(version):
+def _enqueue(request):
+    if _job_status()[0] in {"queued", "installing", "restarting"}:
+        raise UpdateError("Une mise à jour ou un redémarrage est déjà en cours.")
     request_path = REQUEST_DIR / REQUEST_NAME
     with tempfile.NamedTemporaryFile(mode="w", encoding="ascii", dir=REQUEST_DIR, delete=False) as file:
         try:
-            json.dump({"version": version}, file)
+            json.dump(request, file)
             file.flush()
             os.fsync(file.fileno())
             os.link(file.name, request_path)
         except FileExistsError as error:
-            raise UpdateError("Une mise à jour est déjà en attente.") from error
+            raise UpdateError("Une mise à jour ou un redémarrage est déjà en attente.") from error
         finally:
             Path(file.name).unlink(missing_ok=True)
 
 
 def request_update(state_dir, data, *, demo=False):
-    if demo or not _can_install(state_dir):
+    if demo or not _can_install(state_dir, _installation()):
         raise UpdateError("Le service de mise à jour n’est pas disponible sur cette station.")
     expected = data.get("version")
     _version(expected)
     state = update_status(state_dir)
-    if state["status"] in {"queued", "installing"}:
-        raise UpdateError("Une mise à jour est déjà en cours.")
     if not state["available"] or expected != state["latest"]:
         raise UpdateError("Cette version n’est plus la mise à jour stable proposée.")
-    _enqueue(expected)
+    _enqueue({"version": expected})
     return {**state, "status": "queued", "message": "Mise à jour en attente."}
+
+
+def request_restart(state_dir, *, demo=False):
+    status = restart_status(state_dir, demo=demo)
+    if not status["target"]:
+        raise UpdateError("Le redémarrage est indisponible sur cette station.")
+    _enqueue({"action": "restart"})
+    return {**status, "busy": True, "pending": True, "error": ""}
 
 
 def _take_request(expected_uid):
@@ -305,11 +336,12 @@ def _take_request(expected_uid):
             if not stat.S_ISREG(info.st_mode) or info.st_uid != expected_uid or info.st_size > 256:
                 raise UpdateError("La demande de mise à jour est invalide.")
             try:
-                version = json.loads(file.read(257))["version"]
-            except (KeyError, TypeError, ValueError) as error:
+                request = json.loads(file.read(257))
+            except (ValueError, RecursionError) as error:
                 raise UpdateError("La demande de mise à jour est invalide.") from error
-        if not isinstance(version, str):
-            raise UpdateError("Version invalide.")
+        if request == {"action": "restart"}:
+            return "restart"
+        version = request.get("version") if isinstance(request, dict) else None
         _version(version)
         return version
     finally:
@@ -322,15 +354,30 @@ def _take_request(expected_uid):
             os.close(directory_fd)
 
 
-def _write_status(status, message):
+def _write_status(status, message, **details):
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=UPDATE_DIR, delete=False) as file:
         try:
-            json.dump({"status": status, "message": message, "timestamp": time.time()}, file, ensure_ascii=False)
+            json.dump({"status": status, "message": message, "timestamp": time.time(), **details},
+                      file, ensure_ascii=False)
             file.flush()
             os.fchmod(file.fileno(), 0o644)
             os.replace(file.name, UPDATE_STATUS)
         finally:
             Path(file.name).unlink(missing_ok=True)
+
+
+def _restart(options):
+    if options == ["--lxc"]:
+        container = subprocess.run(["/usr/bin/systemd-detect-virt", "--container"], capture_output=True,
+                                   text=True, timeout=5)
+        if container.returncode or container.stdout.strip() != "lxc":
+            raise UpdateError("Le système ne reconnaît pas le conteneur LXC.")
+    _write_status("restarting", "Redémarrage en cours…", boot=_boot_marker())
+    subprocess.run(
+        ["/usr/bin/systemd-run", "--quiet", "--collect", "--unit=audio-station-reboot",
+         "--on-active=3s", "--timer-property=AccuracySec=1s", "/usr/bin/systemctl", "--no-block", "reboot"],
+        check=True, timeout=10,
+    )
 
 
 def run_installer():
@@ -341,12 +388,17 @@ def run_installer():
         raise UpdateError("Ce Pi ne peut pas appliquer les mises à jour depuis l’interface.")
     owner, options = installation
 
+    version = None
     try:
-        _write_status("installing", "Vérification de la publication GitHub.")
+        _write_status("installing", "Traitement de la demande…")
         version = _take_request(owner)
         if version is None:
             _write_status("idle", "")
             return
+        if version == "restart":
+            _restart(options)
+            return
+        _write_status("installing", "Vérification de la publication GitHub.")
         release = _find_release()
         if version != release.version or _version(version) <= _version(current_version()):
             raise UpdateError("La version demandée n’est plus la mise à jour stable proposée.")
@@ -362,6 +414,11 @@ def run_installer():
             )
         _write_status("installed", f"Version {version} installée.")
     except (OSError, subprocess.SubprocessError, UpdateError) as error:
+        if version == "restart":
+            LOG.exception("Échec du redémarrage")
+            detail = str(error) if isinstance(error, UpdateError) else "Le système a refusé le redémarrage."
+            _write_status("restart_error", detail)
+            raise SystemExit(1) from error
         LOG.exception("Échec de la mise à jour")
         detail = str(error) if isinstance(error, UpdateError) else "L’installation a échoué. Consultez le journal du Pi."
         _write_status("error", detail)

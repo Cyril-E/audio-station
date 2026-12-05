@@ -75,9 +75,10 @@ def pairing_agent(dbus, receiver, bus):
 
 
 class BluetoothReceiver:
-    def __init__(self, device, enabled):
+    def __init__(self, device, enabled, adapter=None):
         self.device = device
         self.enabled = enabled
+        self.adapter = adapter.upper() if adapter and ":" in adapter else adapter
         self.name = ""
         self.error = ""
         self._binary = shutil.which("bluealsa-aplay") if enabled else None
@@ -98,7 +99,16 @@ class BluetoothReceiver:
         self._pairing_until = 0
 
     def _available(self):
-        return self._dependencies and any(Path("/sys/class/bluetooth").glob("hci[0-9]*"))
+        if not self._dependencies:
+            return False
+        if self.adapter and ":" in self.adapter:
+            import dbus
+
+            try:
+                return bool(self._adapters(dbus, dbus.SystemBus()))
+            except dbus.DBusException:
+                return False
+        return any(Path("/sys/class/bluetooth").glob(self.adapter or "hci[0-9]*"))
 
     def _running(self):
         return (self._process is not None and self._process.poll() is None
@@ -137,6 +147,13 @@ class BluetoothReceiver:
         except self._dbus.DBusException:
             return False
 
+    def _adapters(self, dbus, bus):
+        manager = dbus.Interface(bus.get_object(BLUEZ, "/", introspect=False), MANAGER)
+        return [(path, props) for path, values in manager.GetManagedObjects(timeout=2).items()
+                if (props := values.get(ADAPTER)) and self.adapter in (
+                    None, str(path).rsplit("/", 1)[-1], str(props.get("Address", "")).upper(),
+                )]
+
     def _open(self):
         import dbus
         import dbus.service
@@ -148,16 +165,15 @@ class BluetoothReceiver:
         self._bus = dbus.SystemBus(private=True)
         if not self._bus.name_has_owner(BLUEALSA):
             raise BluetoothError("Le service audio Bluetooth BlueALSA est indisponible.")
-        manager = dbus.Interface(self._bus.get_object(BLUEZ, "/", introspect=False), MANAGER)
-        adapters = [(path, values[ADAPTER]) for path, values in manager.GetManagedObjects(timeout=2).items()
-                    if ADAPTER in values]
+        adapters = self._adapters(dbus, self._bus)
         if not adapters:
-            raise BluetoothError("Aucun adaptateur Bluetooth n’est disponible sur le Pi.")
+            raise BluetoothError("Aucun adaptateur Bluetooth n’est disponible pour cette station.")
         self._adapter, self._previous = min(adapters)
         self._props = self._properties(self._adapter)
         try:
             self._set("Powered", dbus.Boolean(True))
         except dbus.DBusException as error:
+            LOG.warning("Impossible d’allumer l’adaptateur Bluetooth : %s", error)
             raise BluetoothError("Impossible d’allumer l’adaptateur. Vérifiez le blocage radio Bluetooth.") from error
         self._set("Discoverable", dbus.Boolean(False))
         self._set("Pairable", dbus.Boolean(False))
@@ -187,9 +203,11 @@ class BluetoothReceiver:
         self.error = ""
         try:
             self._open()
-            self._process = subprocess.Popen([
-                self._binary, "--single-audio", "-D", self.device,
-            ])
+            command = [self._binary, "--single-audio", "-D", self.device]
+            if self.adapter is not None:
+                # The shared card's hardware mixer is managed by the station.
+                command.append("--volume=software")
+            self._process = subprocess.Popen(command)
             try:
                 self._process.wait(timeout=0.15)
             except subprocess.TimeoutExpired:

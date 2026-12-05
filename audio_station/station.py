@@ -15,8 +15,10 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from .alsa_mixer import MixerError, mixer_for_output
 from .airplay_output import AirplayOutput, AirplayOutputError, OUTPUT_NAME
 from .bluetooth import BluetoothError, BluetoothReceiver
+from .bluetooth_relay import BluetoothRelay
 from .local_music import IMPORT_DIRECTORY, IMPORT_LABEL, LocalMusic, filename
 from .mpd import Mpd, MpdCommandError, MpdError, argument, records, seconds, track
 from .nas import MOUNT_ID, NetworkLibraries, NetworkLibraryError, redact_storage_message
@@ -126,7 +128,8 @@ def config_string(value):
 
 
 class Station:
-    def __init__(self, *, state, runtime, music, name, device, desktop=False, backend=None, bluetooth=False):
+    def __init__(self, *, state, runtime, music, name, device, desktop=False, backend=None,
+                 bluetooth=False, bluetooth_relay=None):
         self.lock = threading.RLock()
         self.state_dir = state
         self.runtime = runtime
@@ -136,13 +139,17 @@ class Station:
         self.initial_device = device if self.backend == "alsa" else "default"
         self.output_key = "pulseOutput" if self.backend == "pulse" else "alsaOutput"
         self.config_path = state / "settings.json"
+        self.mixer_path = state / "alsa-mixer.json"
         self.episodes_path = state / "episodes.json"
         self.preferences = {"name": station_name(name), "airplayEnabled": True}
         self.preferences.update(read_json(self.config_path))
         self.preferences.setdefault("airplayName", self.preferences["name"])
         self.preferences.setdefault("bluetoothName", self.preferences["name"])
         self.device = self.preferences.get(self.output_key, self.initial_device)
-        self.bluetooth = BluetoothReceiver(self.device, enabled=bluetooth and self.backend == "alsa" and not desktop)
+        if bluetooth_relay and self.backend == "alsa" and not desktop:
+            self.bluetooth = BluetoothRelay(self.device, bluetooth_relay)
+        else:
+            self.bluetooth = BluetoothReceiver(self.device, enabled=bluetooth and self.backend == "alsa" and not desktop)
         self.bluetooth_selected = False
         self.episodes = read_json(self.episodes_path)
         self.podcast_library = PodcastLibrary(state, read_json, save_json)
@@ -194,6 +201,7 @@ class Station:
             self.state_lock.close()
             raise StationError("MAP Station utilise déjà ce dossier de données.") from err
         self.network = NetworkLibraries(state, self.mpd_endpoint, read_json, save_json)
+        self._restore_hardware_mixer()
 
     def _mpd_output_config(self):
         output = ""
@@ -837,11 +845,13 @@ class Station:
                 choices[self.initial_device] = f"Sortie configurée ({self.initial_device})"
             if self.device not in choices:
                 choices[self.device] = f"Sortie mémorisée ({self.device})"
+            mixer = self._hardware_mixer(choices.get(self.device, ""))
             return {
                 "available": not error,
                 "current": self.device,
                 "outputs": [{"id": output, "label": label} for output, label in choices.items()],
                 "error": error,
+                "mixer": mixer.status() if mixer else None,
             }
 
     def select_output(self, data):
@@ -857,7 +867,55 @@ class Station:
             if device == self.device:
                 return state
             self._apply_output({**self.preferences, self.output_key: device}, device)
-            return {**state, "current": device}
+            return self.outputs()
+
+    def _hardware_mixer(self, label=None):
+        if self.backend != "alsa":
+            return None
+        if label is None:
+            label = ""
+            with contextlib.suppress(OutputDiscoveryError):
+                label = alsa_outputs().get(self.device, "")
+        return mixer_for_output(self.device, label)
+
+    def _restore_hardware_mixer(self):
+        if self.backend != "alsa":
+            return
+        try:
+            settings = read_json(self.mixer_path).get(self.device)
+            if settings and (mixer := self._hardware_mixer()) and mixer.control == settings.get("control"):
+                mixer.apply(volume=settings.get("volume"), muted=settings.get("muted"))
+        except (OSError, ValueError, AttributeError):
+            LOG.warning("Impossible de restaurer le mixeur matériel de %s.", self.device)
+
+    def change_hardware_mixer(self, data):
+        with self.lock:
+            if data.get("device") != self.device:
+                raise StationError("La sortie audio a changé. Redétectez les sorties.", 409)
+            mixer = self._hardware_mixer()
+            if mixer is None:
+                raise StationError("Cette sortie ne propose pas de mixeur matériel.", 409)
+            changes = {}
+            if "volume" in data and mixer.volume is not None:
+                changes["volume"] = integer(data["volume"], 0, 100)
+            if "muted" in data and mixer.muted is not None:
+                changes["muted"] = flag(data["muted"])
+            if not changes:
+                raise StationError("Aucun réglage de mixeur disponible pour cette demande.")
+            settings = read_json(self.mixer_path)
+            previous = settings.get(self.device, {})
+            if previous.get("control") != mixer.control:
+                previous = {"control": mixer.control}
+            try:
+                applied = mixer.apply(**changes)
+            except MixerError as error:
+                raise StationError(str(error), 503) from error
+            settings[self.device] = {**previous, **changes}
+            try:
+                save_json(self.mixer_path, settings)
+            except OSError as error:
+                raise StationError("Le réglage est appliqué. La station n’a pas pu le mémoriser.", 503) from error
+            return applied.status()
 
     def airplay_output_action(self, data):
         action = data.get("action")
@@ -919,6 +977,7 @@ class Station:
         save_json(self.config_path, updated)
         self.preferences = updated
         self.device = self.bluetooth.device = device
+        self._restore_hardware_mixer()
 
     def bluetooth_action(self, data):
         action = data.get("action")
