@@ -18,6 +18,18 @@ class AudioProcessingTests(unittest.TestCase):
         self.assertEqual(config.count("equalizer=f="), 2)
         self.assertIn('filters "map_station_eq"', output)
 
+    def test_balance_attenuates_the_opposite_channel(self):
+        for value, expected in (
+            (-100, "FL=1.00*FL|FR=0.00*FR"),
+            (-50, "FL=1.00*FL|FR=0.50*FR"),
+            (35, "FL=0.65*FL|FR=1.00*FR"),
+            (100, "FL=0.00*FL|FR=1.00*FR"),
+        ):
+            with self.subTest(value=value):
+                config, output = filter_config(FLAT, value)
+                self.assertIn(f"aformat=channel_layouts=stereo,pan=stereo|{expected}", config)
+                self.assertIn('filters "map_station_eq"', output)
+
     def test_invalid_gain_configurations(self):
         for value in (None, "0" * len(FLAT), FLAT[1:], (*FLAT[1:], 13),
                       (*FLAT[1:], True), (*FLAT[1:], 1.0)):

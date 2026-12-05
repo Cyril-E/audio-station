@@ -28,6 +28,9 @@ L’égaliseur règle dix bandes de 32 Hz à 16 kHz, de −12 à +12 dB. **Appli
 mémorise le réglage sur la station et recharge brièvement le lecteur MPD, qui reprend
 le titre en cours. **Remettre à plat** prépare le retour à 0 dB sur toutes les bandes.
 Le fader vertical **Volume** reste accessible lorsque les réglages de l’égaliseur sont repliés.
+Dans l’égaliseur, la **Balance stéréo** atténue le canal opposé à la direction choisie.
+**Centrer** ramène le curseur au milieu. Sélectionnez **Appliquer** pour mémoriser le réglage.
+Les sources multicanales sont mixées en stéréo lorsque la balance est décalée.
 
 ## Installation sur le Pi
 

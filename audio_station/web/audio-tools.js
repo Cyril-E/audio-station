@@ -12,6 +12,9 @@ function initAudioTools(request, isRemoteSource) {
   const form = panel.querySelector("#equalizer-form");
   const bandControls = form.querySelector(".equalizer-bands");
   const fieldset = form.querySelector("fieldset");
+  const balance = form.querySelector("#balance");
+  const balanceValue = form.querySelector("#balance-value");
+  const center = form.querySelector("#center-balance");
   const apply = form.querySelector("[type=submit]");
   const reset = form.querySelector("#equalizer-reset");
   const feedback = form.querySelector(".equalizer-feedback");
@@ -27,6 +30,7 @@ function initAudioTools(request, isRemoteSource) {
   let mode = "bars";
   let axis = "";
   let saved = [];
+  let savedBalance = 0;
   let sliders = [];
   let changing = false;
 
@@ -143,11 +147,19 @@ function initAudioTools(request, isRemoteSource) {
     });
   }
 
+  function updateBalance() {
+    const value = Number(balance.value);
+    const side = value < 0 ? "Gauche" : "Droite";
+    balanceValue.value = value === 0 ? "Centrée" : `${side} ${Math.abs(value)} %`;
+    balance.setAttribute("aria-valuetext", balanceValue.value);
+  }
+
   function controls() {
     const values = sliders.map((input) => Number(input.value));
     fieldset.disabled = changing || !state?.audioProcessing?.equalizer?.available || isRemoteSource(state?.source);
-    apply.disabled = values.every((value, index) => value === saved[index]);
+    apply.disabled = Number(balance.value) === savedBalance && values.every((value, index) => value === saved[index]);
     reset.disabled = values.every((value) => value === 0);
+    center.disabled = Number(balance.value) === 0;
     apply.textContent = changing ? "Application…" : "Appliquer";
   }
 
@@ -180,11 +192,17 @@ function initAudioTools(request, isRemoteSource) {
     }
     if (!changing) {
       const dirty = saved.length && sliders.some((input, index) => Number(input.value) !== saved[index]);
+      const balanceDirty = Number(balance.value) !== savedBalance;
       saved = settings.gains;
+      savedBalance = settings.balance ?? 0;
       if (!dirty) setGains(saved);
+      if (!balanceDirty) {
+        balance.value = savedBalance;
+        updateBalance();
+      }
     }
     eqStatus.textContent = !settings.available ? "Indisponible" :
-      saved.some((gain) => gain !== 0) ? "Correction active" : "À plat";
+      savedBalance || saved.some((gain) => gain !== 0) ? "Correction active" : "À plat";
     if (settings.error) showFeedback(settings.error, true);
     controls();
   }
@@ -196,12 +214,19 @@ function initAudioTools(request, isRemoteSource) {
     draw();
   }));
   form.addEventListener("input", (event) => {
-    updateGain(event.target);
+    if (event.target === balance) updateBalance();
+    else updateGain(event.target);
     showFeedback("");
     controls();
   });
   reset.addEventListener("click", () => {
     setGains(sliders.map(() => 0));
+    showFeedback("");
+    controls();
+  });
+  center.addEventListener("click", () => {
+    balance.value = 0;
+    updateBalance();
     showFeedback("");
     controls();
   });
@@ -212,9 +237,14 @@ function initAudioTools(request, isRemoteSource) {
     showFeedback("");
     controls();
     try {
-      const settings = await request("/api/player/equalizer", { gains: sliders.map((input) => Number(input.value)) });
+      const settings = await request("/api/player/equalizer", {
+        gains: sliders.map((input) => Number(input.value)), balance: Number(balance.value),
+      });
       saved = settings.gains;
+      savedBalance = settings.balance ?? 0;
       setGains(saved);
+      balance.value = savedBalance;
+      updateBalance();
       if (state?.audioProcessing) state.audioProcessing.equalizer = settings;
       showFeedback("Correction appliquée.");
     } catch (error) {

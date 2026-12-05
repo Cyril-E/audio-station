@@ -15,6 +15,7 @@ import time
 EQ_FREQUENCIES = (32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
 FLAT = (0,) * len(EQ_FREQUENCIES)
 EQ_LIMIT = 12
+BALANCE_LIMIT = 100
 FILTER = "map_station_eq"
 
 SPECTRUM_OUTPUT = "MAP Station Spectrum"
@@ -36,13 +37,19 @@ def equalizer_gains(values):
     return tuple(values)
 
 
-def filter_config(gains):
-    if not any(gains):
+def filter_config(gains, balance=0):
+    filters = []
+    if any(gains):
+        filters.append("aformat=sample_fmts=fltp")
+        filters.extend(f"equalizer=f={hz}:t=o:w=1:g={gain}"
+                       for hz, gain in zip(EQ_FREQUENCIES, gains) if gain)
+        filters.append("alimiter=limit=0.97:level=0:latency=1")
+    if balance:
+        left = 1 - max(balance, 0) / BALANCE_LIMIT
+        right = 1 - max(-balance, 0) / BALANCE_LIMIT
+        filters.extend(("aformat=channel_layouts=stereo", f"pan=stereo|FL={left:.2f}*FL|FR={right:.2f}*FR"))
+    if not filters:
         return "", ""
-    filters = ["aformat=sample_fmts=fltp"]
-    filters.extend(f"equalizer=f={hz}:t=o:w=1:g={gain}"
-                   for hz, gain in zip(EQ_FREQUENCIES, gains) if gain)
-    filters.append("alimiter=limit=0.97:level=0:latency=1")
     graph = ",".join(filters)
     return (f'filter {{\n  plugin "ffmpeg"\n  name "{FILTER}"\n  graph "{graph}"\n}}\n',
             f'  filters "{FILTER}"\n')

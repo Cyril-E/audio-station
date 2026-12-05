@@ -134,9 +134,21 @@
                 <span id="equalizer-status">À plat</span><span class="equalizer-chevron" data-icon="chevron"></span>
               </summary>
               <form id="equalizer-form">
-                <fieldset disabled>
-                  <legend>Gain (dB)</legend>
+                <fieldset aria-label="Égalisation et balance" disabled>
+                  <p class="equalizer-gain-label">Gain (dB)</p>
                   <div class="equalizer-bands"></div>
+                  <div class="stereo-balance">
+                    <div class="balance-heading">
+                      <label for="balance">Balance stéréo</label>
+                      <output id="balance-value" for="balance">Centrée</output>
+                    </div>
+                    <div class="balance-scale">
+                      <span aria-hidden="true">Gauche</span>
+                      <input type="range" id="balance" min="-100" max="100" step="1" value="0" aria-valuetext="Centrée">
+                      <span aria-hidden="true">Droite</span>
+                    </div>
+                    <button class="text-button" type="button" id="center-balance" aria-label="Centrer la balance" disabled>Centrer</button>
+                  </div>
                   <div class="equalizer-actions">
                     <button class="button secondary" type="button" id="equalizer-reset">Remettre à plat</button>
                     <button class="button primary" type="submit">Appliquer</button>
