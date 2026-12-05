@@ -315,6 +315,21 @@
             <button class="button secondary" id="refresh-outputs" type="button"><span data-icon="refresh"></span>Redétecter</button>
           </div>
         </form>
+        <form class="audio-mixer fields" id="hardware-mixer-form" hidden>
+          <h3>Mixeur matériel</h3>
+          <label id="hardware-volume-field">
+            <span class="stack-label">Volume matériel <output id="hardware-volume-value" for="hardware-volume"></output></span>
+            <input id="hardware-volume" name="volume" type="range" min="0" max="100">
+          </label>
+          <label class="check-row" id="hardware-mute-field">
+            <input name="muted" type="checkbox">
+            <span><strong>Couper le son de cette sortie</strong></span>
+          </label>
+          <p class="settings-hint" id="hardware-mixer-status" role="status"></p>
+          <div class="settings-actions">
+            <button class="button secondary" type="submit">Enregistrer le mixeur</button>
+          </div>
+        </form>
         <form class="airplay-output fields" id="airplay-output-form" hidden>
           <h3>Enceintes AirPlay 2</h3>
           <p class="settings-hint" id="airplay-output-status" role="status"></p>
@@ -379,6 +394,13 @@
           <button class="button secondary" id="check-update" type="button"><span data-icon="refresh"></span>Vérifier</button>
           <button class="button primary" id="install-update" type="button" hidden>Installer la mise à jour</button>
         </div>
+      </section>
+      <section class="panel work-panel detail-panel" id="system-settings" hidden>
+        <h2>Système</h2>
+        <p class="settings-hint" id="restart-status" role="status"></p>
+        <button class="button secondary" id="restart-station" type="button" aria-describedby="restart-status">
+          <span data-icon="refresh" aria-hidden="true"></span>Redémarrer
+        </button>
       </section>
       <section class="panel work-panel" id="backup-settings">
         <h2>Sauvegarde des réglages</h2>

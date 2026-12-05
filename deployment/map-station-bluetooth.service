@@ -1,0 +1,21 @@
+[Unit]
+Description=Relais Bluetooth MAP Station pour LXC
+Requires=bluetooth.service bluealsa.service
+After=bluetooth.service bluealsa.service
+
+[Service]
+WorkingDirectory=/opt/map-station-bluetooth
+EnvironmentFile=/etc/map-station-bluetooth.env
+ExecStart=/usr/bin/python3 -B -m audio_station.bluetooth_relay --socket /var/lib/map-station-bluetooth/relay.sock --uid ${MAP_BLUETOOTH_UID} --adapter ${MAP_BLUETOOTH_ADAPTER} $MAP_BLUETOOTH_OUTPUTS
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/map-station-bluetooth
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

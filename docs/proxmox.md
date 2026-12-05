@@ -36,7 +36,7 @@ Dans la console root d’un conteneur Debian 13 non privilégié, ouvrez le doss
 - Pour un conteneur sans carte son, cherchez vos enceintes dans **Réglages → Sortie audio → Enceintes AirPlay 2**. Le moteur OwnTone est installé avec la station. La première installation compile OwnTone lorsque le paquet ne contient aucun binaire compatible, ce qui peut prendre quelques minutes. Après un redémarrage, sélectionnez à nouveau les enceintes dans les réglages.
 - Pour découvrir les enceintes et les serveurs DLNA, utilisez un pont relié à un réseau qui laisse passer mDNS et SSDP. Pour un NAS monté sur l’hôte, ajoutez un point de montage du conteneur sous `/srv/audio-station/music`, accessible en lecture par le compte `audio-station`. [Points de montage LXC](https://pve.proxmox.com/pve-docs/pct.1.html#_bind_mount_points).
 
-Les récepteurs Bluetooth et les services qui s’ouvrent sur un bureau s’utilisent sur une installation Raspberry Pi adaptée. Le moteur Matter Casting est facultatif et reste en bêta. [Guide Matter Casting](matter-casting.md).
+Les services qui s’ouvrent sur un bureau nécessitent une installation avec environnement de bureau. Le moteur Matter Casting est facultatif et reste en bêta. [Guide Matter Casting](matter-casting.md).
 
 ## Carte son, DAC USB ou sortie HDMI
 
@@ -49,3 +49,50 @@ Les récepteurs Bluetooth et les services qui s’ouvrent sur un bureau s’util
    ```
 
 Pour vérifier les droits avec le compte du service, exécutez `pct exec 220 -- runuser -u audio-station -g audio-station -G audio -- aplay -l` sur le nœud. Remplacez `220` par l’ID de votre conteneur. La réception AirPlay est également disponible avec une sortie locale et Shairport Sync.
+
+Dans **Réglages → Sortie audio**, le mixeur matériel apparaît quand la sortie locale expose un volume ou un interrupteur ALSA. Le réglage est mémorisé par sortie et réappliqué au démarrage. Il agit sur la sortie physique, y compris pour AirPlay et le relais Bluetooth. **Réglages → Système → Redémarrer** redémarre le conteneur après confirmation.
+
+## Recevoir du Bluetooth avec un adaptateur de l’hôte
+
+Le nœud Proxmox reçoit le flux Bluetooth avec BlueZ et BlueALSA et joue l’audio sur sa carte ALSA. MAP Station ouvre le jumelage et sélectionne la sortie par une socket Unix dédiée. Le conteneur reste non privilégié et utilise la même carte son pour les autres sources.
+
+Préparez la sortie ALSA du conteneur comme ci-dessus. Sur le nœud Proxmox, réservez un adaptateur Bluetooth au relais et relevez son adresse avec `bluetoothctl list` après installation de BlueZ. Son adresse reste valable si l’identifiant `hciX` change. Les identifiants ALSA autorisés pour le relais doivent être disponibles à la fois sur le nœud et dans le conteneur. Un passage au relais réserve la sortie locale pendant son utilisation.
+
+Depuis la racine du paquet ou des sources, lancez ces commandes en root sur le nœud. Adaptez le numéro de conteneur, l’adaptateur et les sorties à votre installation. L’exemple utilise une sortie analogique.
+
+```bash
+apt-get install --no-install-recommends bluez bluez-alsa-utils alsa-utils python3-dbus python3-gi
+systemctl disable --now bluealsa-aplay.service
+bluetoothctl list
+
+ctid=220
+adapter=00:11:22:33:44:55
+outputs='plughw:CARD=PCH,DEV=0'
+guest_uid=$(pct exec "$ctid" -- id -u audio-station)
+guest_pid=$(lxc-info -n "$ctid" -pH)
+host_uid=$(awk -v uid="$guest_uid" '$1 <= uid && uid < $1 + $3 {print $2 + uid - $1}' "/proc/$guest_pid/uid_map")
+test "$host_uid" -gt 0
+
+install -d -m 0755 /var/lib/map-station-bluetooth /opt/map-station-bluetooth/audio_station
+install -m 0644 audio_station/{__init__,bluetooth,bluetooth_relay}.py /opt/map-station-bluetooth/audio_station/
+install -m 0644 deployment/map-station-bluetooth.service /etc/systemd/system/
+install -D -m 0644 deployment/bluealsa-proxmox.conf /etc/systemd/system/bluealsa.service.d/90-map-station.conf
+printf 'MAP_BLUETOOTH_UID=%s\nMAP_BLUETOOTH_ADAPTER=%s\nMAP_BLUETOOTH_OUTPUTS="%s"\n' \
+  "$host_uid" "$adapter" "$outputs" > /etc/map-station-bluetooth.env
+systemctl daemon-reload
+systemctl enable --now bluetooth.service
+systemctl enable bluealsa.service
+systemctl restart bluealsa.service
+systemctl enable --now map-station-bluetooth.service
+```
+
+Le relais vérifie l’UID hôte du compte `audio-station` au moment de la connexion. Montez son dossier en lecture seule dans ce conteneur. Choisissez un emplacement `mpN` libre. Dans cet exemple, `mp0` est disponible.
+
+```bash
+pct set "$ctid" --mp0 /var/lib/map-station-bluetooth,mp=/var/lib/map-station-bluetooth,ro=1
+pct exec "$ctid" -- sed -i '/^AUDIO_STATION_BLUETOOTH_RELAY=/d' /etc/audio-station.env
+pct exec "$ctid" -- sh -c 'echo AUDIO_STATION_BLUETOOTH_RELAY=/var/lib/map-station-bluetooth/relay.sock >> /etc/audio-station.env'
+pct reboot "$ctid"
+```
+
+Choisissez une sortie autorisée dans les réglages. Ouvrez ensuite **Bluetooth**, activez le récepteur et ouvrez le jumelage. Sur le téléphone, sélectionnez le nom Bluetooth configuré dans MAP Station. La mise à jour de MAP Station dans le conteneur conserve la configuration du relais. Pour appliquer une mise à jour du relais sur l’hôte, recopiez les trois modules Python et les unités depuis le nouveau paquet, rechargez systemd et redémarrez `map-station-bluetooth.service`.
