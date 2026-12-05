@@ -1,0 +1,38 @@
+#!/usr/bin/python3 -I
+"""Request the latest stable MAP Station release using the installed updater."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from audio_station.updates import UpdateError, request_update, update_status
+
+
+STATE_DIR = Path("/var/lib/audio-station")
+
+
+def main():
+    if len(sys.argv) != 1:
+        sys.exit("Cette commande ne prend aucun argument.")
+
+    try:
+        status = update_status(STATE_DIR)
+        if not status["canInstall"]:
+            raise UpdateError("Cette commande doit être exécutée avec le compte du service MAP Station.")
+        if status["status"] in {"queued", "installing", "restarting"}:
+            print(status["message"])
+            return
+        if not status["latest"]:
+            raise UpdateError(status["message"] or "Impossible de vérifier les publications GitHub.")
+        if not status["available"]:
+            print(f"MAP Station {status['version']} est à jour.")
+            return
+        requested = request_update(STATE_DIR, {"version": status["latest"]})
+        print(f"Mise à jour vers {requested['latest']} demandée.")
+    except (OSError, UpdateError) as error:
+        sys.exit(str(error))
+
+
+if __name__ == "__main__":
+    main()

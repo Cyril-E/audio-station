@@ -211,6 +211,7 @@ while IFS= read -r -d '' file; do
     install -D -m 0644 "$file" "$staged/${file#"$project/"}"
 done < <(find "$project/audio_station" -type f ! -path '*/__pycache__/*' -print0)
 install -m 0644 "$project/VERSION" "$staged/VERSION"
+install -m 0755 "$project/deployment/map-station-update" "$staged/map-station-update"
 install -m 0644 "$project/deployment/build-ytcast.sh" "$staged/build-ytcast.sh"
 install -m 0644 "$project/deployment/build-owntone.sh" "$staged/build-owntone.sh"
 install -m 0644 "$project/deployment/build-matter-casting.sh" "$staged/build-matter-casting.sh"
