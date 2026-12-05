@@ -108,6 +108,7 @@ const pages = {
 };
 let state = null;
 let activePage = "";
+let stationTabName = document.title;
 let queueSignature = "";
 const queuePageSize = 200;
 let queueShown = queuePageSize;
@@ -232,6 +233,13 @@ function displayError(selector, message) {
   node.hidden = !message;
 }
 
+function renderTabTitle() {
+  stationTabName = state?.name ?? stationTabName;
+  const page = canUseStation() && activePage !== "overview" ? pages[activePage]?.[0] : "";
+  const title = page ? `${stationTabName} · ${page}` : stationTabName;
+  if (document.title !== title) document.title = title;
+}
+
 function applySession(result) {
   const previouslyOpen = canUseStation();
   session = result;
@@ -247,6 +255,7 @@ function applySession(result) {
   if (!open) {
     $$("dialog[open]").forEach((dialog) => dialog.close());
     state = null;
+    renderTabTitle();
     queueShown = queuePageSize;
     queueExtra = null;
     queuePageAttempt = null;
@@ -1027,6 +1036,7 @@ function renderYtcast() {
 function render() {
   setConnection(true);
   text("#room-name", state.name);
+  renderTabTitle();
   renderUpdate();
   renderRestart();
   const bluetooth = state.bluetooth?.active;
@@ -2170,7 +2180,7 @@ function navigate() {
   });
   text("#page-title", pages[page][0]);
   text("#page-subtitle", pages[page][1]);
-  document.title = page === "overview" ? "MAP Station" : `${pages[page][0]} · MAP Station`;
+  renderTabTitle();
   if (page === "library") {
     requestDlna();
     openLibrary(dlnaBrowse.source);

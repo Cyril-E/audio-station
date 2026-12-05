@@ -1,5 +1,6 @@
 import argparse
 import contextlib
+from html import escape
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import find_spec
@@ -220,7 +221,11 @@ class Request(BaseHTTPRequestHandler):
         mime = mimetypes.guess_type(str(file))[0] or "application/octet-stream"
         if mime.startswith("text/"):
             mime += "; charset=utf-8"
-        self._send(200, file.read_bytes(), mime)
+        content = file.read_bytes()
+        if file == WEB / "index.html":
+            name = escape(self.server.station.preferences["name"])
+            content = content.replace(b"<title>MAP Station</title>", f"<title>{name}</title>".encode("utf-8"), 1)
+        self._send(200, content, mime)
 
     def _upload_music(self, parsed):
         self.close_connection = True
