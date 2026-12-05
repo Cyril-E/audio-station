@@ -127,44 +127,47 @@
             </div>
             <div class="spectrum-frequencies" aria-hidden="true"></div>
           </div>
-          <div class="equalizer-rack">
-            <details class="equalizer">
-              <summary>
-                <span data-icon="settings"></span><strong>Égaliseur</strong>
-                <span id="equalizer-status">À plat</span><span class="equalizer-chevron" data-icon="chevron"></span>
-              </summary>
-              <form id="equalizer-form">
-                <fieldset aria-label="Égalisation et balance" disabled>
-                  <p class="equalizer-gain-label">Gain (dB)</p>
-                  <div class="equalizer-bands"></div>
-                  <div class="stereo-balance">
-                    <div class="balance-heading">
-                      <label for="balance">Balance stéréo</label>
-                      <output id="balance-value" for="balance">Centrée</output>
-                    </div>
-                    <div class="balance-scale">
-                      <span aria-hidden="true">Gauche</span>
-                      <input type="range" id="balance" min="-100" max="100" step="1" value="0" aria-valuetext="Centrée">
-                      <span aria-hidden="true">Droite</span>
-                    </div>
-                    <button class="text-button" type="button" id="center-balance" aria-label="Centrer la balance" disabled>Centrer</button>
-                  </div>
-                  <div class="equalizer-actions">
-                    <button class="button secondary" type="button" id="equalizer-reset">Remettre à plat</button>
-                    <button class="button primary" type="submit">Appliquer</button>
-                  </div>
-                </fieldset>
-                <p class="equalizer-feedback" role="status" hidden></p>
-              </form>
-            </details>
-            <div class="volume-fader">
-              <label for="volume">Volume</label>
-              <input type="range" id="volume" class="volume-range" min="0" max="100" value="0"
-                     aria-label="Volume du lecteur" aria-orientation="vertical" aria-describedby="volume-note" disabled>
+          <div class="player-volume">
+            <div class="volume-heading">
+              <label for="volume">Volume du lecteur</label>
               <output id="volume-value" for="volume">–</output>
+            </div>
+            <div class="volume-control">
+              <span data-icon="volume" aria-hidden="true"></span>
+              <input type="range" id="volume" class="range" min="0" max="100" value="0"
+                     aria-describedby="volume-note" disabled>
             </div>
             <p class="volume-note" id="volume-note" hidden></p>
           </div>
+          <details class="equalizer">
+            <summary>
+              <span data-icon="settings"></span><strong>Égaliseur</strong>
+              <span id="equalizer-status">À plat</span><span class="equalizer-chevron" data-icon="chevron"></span>
+            </summary>
+            <form id="equalizer-form">
+              <fieldset aria-label="Égalisation et balance" disabled>
+                <p class="equalizer-gain-label">Gain (dB)</p>
+                <div class="equalizer-bands"></div>
+                <div class="stereo-balance">
+                  <div class="balance-heading">
+                    <label for="balance">Balance stéréo</label>
+                    <output id="balance-value" for="balance">Centrée</output>
+                  </div>
+                  <div class="balance-scale">
+                    <span aria-hidden="true">Gauche</span>
+                    <input type="range" id="balance" min="-100" max="100" step="1" value="0" aria-valuetext="Centrée">
+                    <span aria-hidden="true">Droite</span>
+                  </div>
+                  <button class="text-button" type="button" id="center-balance" aria-label="Centrer la balance" disabled>Centrer</button>
+                </div>
+                <div class="equalizer-actions">
+                  <button class="button secondary" type="button" id="equalizer-reset">Remettre à plat</button>
+                  <button class="button primary" type="submit">Appliquer</button>
+                </div>
+              </fieldset>
+              <p class="equalizer-feedback" role="status" hidden></p>
+            </form>
+          </details>
         </section>
 
         <section class="sources" aria-labelledby="source-title">
