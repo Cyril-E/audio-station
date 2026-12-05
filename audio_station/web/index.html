@@ -127,23 +127,32 @@
             </div>
             <div class="spectrum-frequencies" aria-hidden="true"></div>
           </div>
-          <details class="equalizer">
-            <summary>
-              <span data-icon="settings"></span><strong>Égaliseur</strong>
-              <span id="equalizer-status">À plat</span><span class="equalizer-chevron" data-icon="chevron"></span>
-            </summary>
-            <form id="equalizer-form">
-              <fieldset disabled>
-                <legend>Gain (dB)</legend>
-                <div class="equalizer-bands"></div>
-                <div class="equalizer-actions">
-                  <button class="button secondary" type="button" id="equalizer-reset">Remettre à plat</button>
-                  <button class="button primary" type="submit">Appliquer</button>
-                </div>
-              </fieldset>
-              <p class="equalizer-feedback" role="status" hidden></p>
-            </form>
-          </details>
+          <div class="equalizer-rack">
+            <details class="equalizer">
+              <summary>
+                <span data-icon="settings"></span><strong>Égaliseur</strong>
+                <span id="equalizer-status">À plat</span><span class="equalizer-chevron" data-icon="chevron"></span>
+              </summary>
+              <form id="equalizer-form">
+                <fieldset disabled>
+                  <legend>Gain (dB)</legend>
+                  <div class="equalizer-bands"></div>
+                  <div class="equalizer-actions">
+                    <button class="button secondary" type="button" id="equalizer-reset">Remettre à plat</button>
+                    <button class="button primary" type="submit">Appliquer</button>
+                  </div>
+                </fieldset>
+                <p class="equalizer-feedback" role="status" hidden></p>
+              </form>
+            </details>
+            <div class="volume-fader">
+              <label for="volume">Volume</label>
+              <input type="range" id="volume" class="volume-range" min="0" max="100" value="0"
+                     aria-label="Volume du lecteur" aria-orientation="vertical" aria-describedby="volume-note" disabled>
+              <output id="volume-value" for="volume">–</output>
+            </div>
+            <p class="volume-note" id="volume-note" hidden></p>
+          </div>
         </section>
 
         <section class="sources" aria-labelledby="source-title">
@@ -193,11 +202,6 @@
         </div>
         <p class="queue-note" id="queue-note" hidden></p>
         <button id="queue-more" class="button secondary more" type="button" hidden>Afficher la suite</button>
-        <div class="volume">
-          <div><label for="volume">Volume du lecteur</label><output id="volume-value" for="volume">–</output></div>
-          <div class="volume-control"><span data-icon="volume"></span><input type="range" id="volume" class="range" min="0" max="100" value="0" disabled></div>
-          <p id="volume-note" hidden></p>
-        </div>
       </section>
     </div>
 
