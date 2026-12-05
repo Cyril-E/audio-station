@@ -1,4 +1,5 @@
 import contextlib
+from concurrent.futures import Future
 import fcntl
 import json
 import logging
@@ -17,6 +18,8 @@ from urllib.parse import urlsplit
 
 from .alsa_mixer import MixerError, mixer_for_output
 from .airplay_output import AirplayOutput, AirplayOutputError, OUTPUT_NAME
+from .audio_processing import (EQ_FREQUENCIES, EQ_LIMIT, FLAT, FLOOR_DB, HIGH_HZ, LOW_HZ,
+                               SPECTRUM_OUTPUT, Spectrum, equalizer_gains, filter_config)
 from .bluetooth import BluetoothError, BluetoothReceiver
 from .bluetooth_relay import BluetoothRelay
 from .local_music import IMPORT_DIRECTORY, IMPORT_LABEL, LocalMusic, filename
@@ -160,6 +163,16 @@ class Station:
         self.mpd_endpoint = self.runtime / "mpd.sock"
         self.hook_endpoint = self.runtime / "events.sock"
         self.mpd_binary = shutil.which(os.environ.get("AUDIO_STATION_MPD", "mpd"))
+        self.equalizer_path = state / "equalizer.json"
+        self.equalizer = FLAT
+        try:
+            self.equalizer = equalizer_gains(read_json(self.equalizer_path).get("gains", FLAT))
+        except (OSError, ValueError, AttributeError):
+            LOG.warning("Impossible de lire le réglage de l’égaliseur.")
+        self.equalizer_request = None
+        self.equalizer_error = ""
+        self.spectrum = Spectrum(runtime / "spectrum.fifo")
+        self.spectrum_enabled = None
         self.airplay_output = AirplayOutput(state, runtime)
         self._airplay_output_initialized = False
         self.ytcast = YtcastReceiver(state, runtime, self.mpd_binary)
@@ -203,16 +216,24 @@ class Station:
         self.network = NetworkLibraries(state, self.mpd_endpoint, read_json, save_json)
         self._restore_hardware_mixer()
 
-    def _mpd_output_config(self):
+    def _mpd_output_config(self, output_filter=""):
         output = ""
         if self.backend == "alsa":
             output = f'  device {config_string(self.device)}\n  close_on_pause "yes"\n'
         elif self.backend == "pulse" and self.device != "default":
             output = f"  sink {config_string(self.device)}\n"
         return (f'audio_output {{\n  type "{self.backend}"\n  name "Audio Station"\n'
-                f'  mixer_type "software"\n{output}}}\n')
+                f'  mixer_type "software"\n{output}{output_filter}}}\n')
 
-    def _start_mpd(self):
+    def _start_mpd(self, gains):
+        equalizer, output_filter = filter_config(gains)
+        spectrum = ""
+        try:
+            self.spectrum.prepare()
+            self.spectrum.reset()
+            spectrum = self.spectrum.config(output_filter)
+        except OSError:
+            LOG.warning("Impossible de démarrer l’analyse audio.", exc_info=True)
         config = self.runtime / "mpd.conf"
         config.write_text(
             f"music_directory {config_string(self.music)}\n"
@@ -224,15 +245,126 @@ class Station:
             'follow_inside_symlinks "no"\nfollow_outside_symlinks "no"\n'
             f"bind_to_address {config_string(self.mpd_endpoint)}\n"
             'zeroconf_enabled "no"\n'
-            f"{self._mpd_output_config()}{self.airplay_output.mpd_config()}", encoding="utf-8",
+            f"{equalizer}{self._mpd_output_config(output_filter)}"
+            f"{self.airplay_output.mpd_config(output_filter)}{spectrum}", encoding="utf-8",
         )
         self.mpd_endpoint.unlink(missing_ok=True)
         self.mpd_process = subprocess.Popen([self.mpd_binary, "--no-daemon", "--stderr", str(config)],
                                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
         self._airplay_output_initialized = False
+        self.spectrum_enabled = None
         threading.Thread(target=self._log_mpd, args=(self.mpd_process.stderr,), daemon=True).start()
         self.network.reconnect()
         self.queue_version = None
+
+    def _stop_mpd(self):
+        if self._running(self.mpd_process):
+            self.mpd_process.terminate()
+            try:
+                self.mpd_process.wait(timeout=5)
+            except subprocess.TimeoutExpired as error:
+                raise StationError("Le lecteur se ferme. Réessayez dans quelques secondes.", 409) from error
+
+    def _ready_mpd(self):
+        deadline = time.monotonic() + 2.5
+        while self._running(self.mpd_process) and time.monotonic() < deadline:
+            try:
+                return self._mpd()
+            except (OSError, MpdError):
+                time.sleep(0.05)
+        raise MpdError("Le lecteur n’a pas redémarré.")
+
+    def _start_player(self):
+        gains = FLAT if self.equalizer_error else self.equalizer
+        self._start_mpd(gains)
+        if any(gains):
+            try:
+                with self._ready_mpd():
+                    pass
+            except MpdError:
+                self._stop_mpd()
+                self.equalizer_error = "Le lecteur a démarré sans correction. Vérifiez la prise en charge du filtre FFmpeg par MPD."
+                LOG.warning("%s", self.equalizer_error)
+                self._start_mpd(FLAT)
+
+    def _audio_processing(self):
+        ready = self._running(self.mpd_process)
+        return {
+            "equalizer": {"available": ready and not self.equalizer_error,
+                          "frequencies": EQ_FREQUENCIES, "limit": EQ_LIMIT,
+                          "gains": FLAT if self.equalizer_error else self.equalizer,
+                          "error": self.equalizer_error},
+            "spectrum": {"available": ready and self.spectrum.thread is not None,
+                         "low": LOW_HZ, "high": HIGH_HZ, "floor": FLOOR_DB},
+        }
+
+    def change_equalizer(self, data):
+        try:
+            gains = equalizer_gains(data.get("gains"))
+        except ValueError as error:
+            raise StationError(str(error)) from error
+        with self.lock:
+            if not self._running(self.mpd_process) or self.equalizer_error:
+                raise StationError(self.equalizer_error or "Le lecteur est indisponible.", 503)
+            if self.equalizer_request:
+                raise StationError("Une correction est en cours d’application.", 409)
+            if gains == self.equalizer:
+                return self._audio_processing()["equalizer"]
+            result = Future()
+            self.equalizer_request = gains, result
+        try:
+            return result.result(timeout=16)
+        except TimeoutError as error:
+            result.cancel()
+            raise StationError("Le lecteur n’a pas confirmé le réglage. Vérifiez la correction affichée.", 503) from error
+
+    def _apply_equalizer(self, gains):
+        self._select_player()
+        with self._mpd() as mpd:
+            playing = dict(mpd.command("status")).get("state") == "play"
+            self._checkpoint_podcast(mpd)
+        self._stop_mpd()
+        # MPD saves the current queue and position on shutdown, with playback paused on restore.
+        try:
+            self._restart_equalized_player(gains, playing)
+            save_json(self.equalizer_path, {"gains": gains})
+        except (OSError, MpdError) as error:
+            self._stop_mpd()
+            try:
+                self._restart_equalized_player(self.equalizer, playing)
+            except (OSError, MpdError):
+                LOG.exception("Impossible de rétablir le lecteur après l’essai de l’égaliseur.")
+            raise StationError("Impossible d’appliquer la correction. Le réglage précédent est conservé.", 503) from error
+        self.equalizer = gains
+        return self._audio_processing()["equalizer"]
+
+    def _restart_equalized_player(self, gains, playing):
+        self._start_mpd(gains)
+        with self._ready_mpd() as mpd:
+            if playing and dict(mpd.command("status")).get("state") == "pause":
+                mpd.command("pause", 0)
+
+    def spectrum_frame(self):
+        return {"levels": self.spectrum.frame()}
+
+    def _sync_spectrum(self, now):
+        if self.spectrum.thread is None:
+            return
+        enabled = self.spectrum.wanted(now)
+        if enabled == self.spectrum_enabled:
+            return
+        try:
+            with Mpd(self.mpd_endpoint) as mpd:
+                for output in records(mpd.command("outputs"), ("outputid",)):
+                    if output["outputname"] == SPECTRUM_OUTPUT:
+                        if enabled != (output["outputenabled"] == "1"):
+                            mpd.command("enableoutput" if enabled else "disableoutput", output["outputid"])
+                        break
+                self.spectrum_enabled = enabled
+                if not enabled:
+                    self.spectrum.reset()
+        except (OSError, MpdError):
+            LOG.debug("La sortie d’analyse n’est pas encore prête.", exc_info=True)
 
     def _log_mpd(self, stderr):
         cache_path = re.compile(re.escape(str(self.network.cache)) + r'/[^"\r\n]*')
@@ -340,6 +472,14 @@ class Station:
             if self.closed:
                 return
             now = time.monotonic()
+            if self.equalizer_request:
+                gains, result = self.equalizer_request
+                self.equalizer_request = None
+                if result.set_running_or_notify_cancel():
+                    try:
+                        result.set_result(self._apply_equalizer(gains))
+                    except (StationError, OSError, MpdError) as error:
+                        result.set_exception(error)
             if self.airplay_output.maintain(self._local_airplay_names()) and self.airplay_output.selected:
                 self._recover_airplay_output()
             if self.ytcast.pending is not None:
@@ -365,10 +505,11 @@ class Station:
                     and not self.retiring and now >= self.attempt_mpd):
                 self.attempt_mpd = now + 8
                 try:
-                    self._start_mpd()
-                except OSError:
+                    self._start_player()
+                except (OSError, StationError):
                     LOG.exception("Impossible de démarrer MPD")
             if self._running(self.mpd_process):
+                self._sync_spectrum(now)
                 self.local_music.index(self.mpd_endpoint)
                 if self._has_podcasts and now >= self._next_podcast_check:
                     self._next_podcast_check = now + 1
@@ -398,6 +539,10 @@ class Station:
         with self.lock:
             self._checkpoint_podcast()
             self.closed = True
+            if self.equalizer_request:
+                _, result = self.equalizer_request
+                if result.set_running_or_notify_cancel():
+                    result.set_exception(StationError("La station s’arrête.", 503))
             self.network.close()
             self.ytcast.stop()
             self.airplay_output.close()
@@ -417,6 +562,7 @@ class Station:
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+        self.spectrum.close()
         self.state_lock.close()
 
     def airplay_event(self, generation, event):
@@ -511,6 +657,7 @@ class Station:
             "airplayOutput": self.airplay_output.status(),
             "bluetooth": bluetooth, "ytcast": self.ytcast.status(self.preferences["name"]),
             "external": self.external, "source": source, "playback": playback, "current": current,
+            "audioProcessing": self._audio_processing(),
             "elapsed": seconds(status.get("elapsed")), "volume": volume if volume >= 0 else None,
             "repeat": status.get("repeat") == "1", "shuffle": status.get("random") == "1",
             "queue": self.queue, "queueLength": int(status.get("playlistlength", 0)), "queueVersion": self.queue_version,
@@ -967,12 +1114,7 @@ class Station:
         self._checkpoint_podcast()
         self._terminate_airplay()
         self.attempt_airplay = self.attempt_mpd = 0
-        if self._running(self.mpd_process):
-            self.mpd_process.terminate()
-            try:
-                self.mpd_process.wait(timeout=5)
-            except subprocess.TimeoutExpired as error:
-                raise StationError("Le lecteur se ferme. Réessayez dans quelques secondes.", 409) from error
+        self._stop_mpd()
         # A normal MPD shutdown saves the queue and playback position.
         save_json(self.config_path, updated)
         self.preferences = updated

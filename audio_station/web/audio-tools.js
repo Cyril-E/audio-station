@@ -1,0 +1,243 @@
+"use strict";
+
+function initAudioTools(request, isRemoteSource) {
+  const panel = document.querySelector("#audio-tools");
+  const canvas = panel.querySelector("canvas");
+  const chart = panel.querySelector(".spectrum-chart");
+  const context = canvas.getContext("2d");
+  const notice = panel.querySelector(".spectrum-message");
+  const scale = panel.querySelector(".spectrum-scale");
+  const frequencies = panel.querySelector(".spectrum-frequencies");
+  const modes = [...panel.querySelectorAll("[data-spectrum-mode]")];
+  const form = panel.querySelector("#equalizer-form");
+  const bandControls = form.querySelector(".equalizer-bands");
+  const fieldset = form.querySelector("fieldset");
+  const apply = form.querySelector("[type=submit]");
+  const reset = form.querySelector("#equalizer-reset");
+  const feedback = form.querySelector(".equalizer-feedback");
+  const eqStatus = panel.querySelector("#equalizer-status");
+  const interval = 150;
+  const rows = 60;
+  const history = [];
+  let state = null;
+  let visible = !("IntersectionObserver" in window);
+  let sampling = false;
+  let cycle = 0;
+  let timer;
+  let mode = "bars";
+  let axis = "";
+  let saved = [];
+  let sliders = [];
+  let changing = false;
+
+  function spectrumMessage(text) {
+    if (notice.textContent !== text) notice.textContent = text;
+    notice.hidden = !text;
+  }
+
+  function label(text) {
+    const node = document.createElement("span");
+    node.textContent = text;
+    return node;
+  }
+
+  function drawAxes(spectrum) {
+    const key = `${mode}:${spectrum.low}:${spectrum.high}:${spectrum.floor}`;
+    if (key === axis) return;
+    axis = key;
+    scale.replaceChildren(...(mode === "bars"
+      ? ["0 dBFS", "−28", "−56", "−84"] : ["−9 s", "−6 s", "−3 s", "0 s"]).map(label));
+    const ticks = [[spectrum.low, String(spectrum.low)], [100, "100"], [300, "300"],
+      [1000, "1 k"], [3000, "3 k"], [10000, "10 k"], [spectrum.high, "18 kHz"]];
+    frequencies.replaceChildren(...ticks.map(([hz, text]) => {
+      const node = label(text);
+      node.style.left = `${100 * Math.log(hz / spectrum.low) / Math.log(spectrum.high / spectrum.low)}%`;
+      return node;
+    }));
+    canvas.setAttribute("aria-label", mode === "bars" ? "Spectre des fréquences en dBFS" :
+      "Spectrogramme des neuf dernières secondes. Les fréquences aiguës sont à droite.");
+  }
+
+  function draw() {
+    const { width, height } = canvas;
+    context.clearRect(0, 0, width, height);
+    if (!history.length) return;
+    const { floor } = state.audioProcessing.spectrum;
+    const level = (value) => (value - floor) / -floor;
+    const step = width / history.at(-1).length;
+    context.fillStyle = getComputedStyle(panel).getPropertyValue("--progress-fill").trim();
+    if (mode === "bars") {
+      for (const [index, value] of history.at(-1).entries()) {
+        const size = height * level(value);
+        context.fillRect(index * step + 1, height - size, step - 2, size);
+      }
+    } else {
+      const rowHeight = height / rows;
+      history.forEach((levels, row) => {
+        const y = height - (history.length - row) * rowHeight;
+        levels.forEach((value, index) => {
+          context.globalAlpha = level(value) ** 1.4;
+          context.fillRect(index * step, y, step, rowHeight + 0.3);
+        });
+      });
+      context.globalAlpha = 1;
+    }
+  }
+
+  async function sample(currentCycle) {
+    try {
+      const { levels } = await request("/api/player/spectrum");
+      if (currentCycle !== cycle) return;
+      if (levels) {
+        history.push(levels);
+        if (history.length > rows) history.shift();
+        spectrumMessage("");
+      } else {
+        history.length = 0;
+        spectrumMessage("En attente du signal audio…");
+      }
+    } catch {
+      if (currentCycle !== cycle) return;
+      history.length = 0;
+      spectrumMessage("Signal audio momentanément indisponible.");
+    }
+    draw();
+    timer = setTimeout(() => sample(currentCycle), interval);
+  }
+
+  function syncSampling() {
+    const remote = isRemoteSource(state?.source);
+    const spectrum = state?.audioProcessing?.spectrum;
+    const active = Boolean(spectrum?.available && !remote && state.playback === "playing");
+    const wanted = active && visible && !document.hidden;
+    if (sampling !== wanted) {
+      sampling = wanted;
+      cycle++;
+      clearTimeout(timer);
+      history.length = 0;
+      draw();
+      if (wanted) {
+        spectrumMessage("En attente du signal audio…");
+        sample(cycle);
+      }
+    }
+    if (!wanted) {
+      spectrumMessage(remote ? "Analyse disponible avec le lecteur intégré." :
+        !spectrum?.available ? "Analyse audio indisponible." :
+        state.playback === "paused" ? "Lecture en pause." :
+        active ? "En attente du signal audio…" : "Lancez un titre pour afficher le spectre.");
+    }
+  }
+
+  function updateGain(input) {
+    const value = Number(input.value);
+    const display = value > 0 ? `+${value}` : String(value).replace("-", "−");
+    input.nextElementSibling.value = display;
+    input.setAttribute("aria-valuetext", `${display} dB`);
+  }
+
+  function setGains(gains) {
+    sliders.forEach((input, index) => {
+      input.value = gains[index];
+      updateGain(input);
+    });
+  }
+
+  function controls() {
+    const values = sliders.map((input) => Number(input.value));
+    fieldset.disabled = changing || !state?.audioProcessing?.equalizer?.available || isRemoteSource(state?.source);
+    apply.disabled = values.every((value, index) => value === saved[index]);
+    reset.disabled = values.every((value) => value === 0);
+    apply.textContent = changing ? "Application…" : "Appliquer";
+  }
+
+  function showFeedback(message, error = false) {
+    feedback.textContent = message;
+    feedback.classList.toggle("error", error);
+    feedback.hidden = !message;
+  }
+
+  function renderEqualizer(settings) {
+    if (!settings) {
+      eqStatus.textContent = "Indisponible";
+      controls();
+      return;
+    }
+    if (!sliders.length) {
+      sliders = settings.frequencies.map((hz) => {
+        const band = document.createElement("label");
+        const input = document.createElement("input");
+        input.type = "range";
+        input.min = -settings.limit;
+        input.max = settings.limit;
+        input.step = 1;
+        input.setAttribute("aria-label", `Gain à ${hz} Hz`);
+        band.className = "equalizer-band";
+        band.append(label(hz < 1000 ? String(hz) : `${hz / 1000} k`), input, document.createElement("output"));
+        bandControls.append(band);
+        return input;
+      });
+    }
+    if (!changing) {
+      const dirty = saved.length && sliders.some((input, index) => Number(input.value) !== saved[index]);
+      saved = settings.gains;
+      if (!dirty) setGains(saved);
+    }
+    eqStatus.textContent = !settings.available ? "Indisponible" :
+      saved.some((gain) => gain !== 0) ? "Correction active" : "À plat";
+    if (settings.error) showFeedback(settings.error, true);
+    controls();
+  }
+
+  modes.forEach((button) => button.addEventListener("click", () => {
+    mode = button.dataset.spectrumMode;
+    modes.forEach((item) => item.setAttribute("aria-pressed", item === button));
+    if (state?.audioProcessing?.spectrum) drawAxes(state.audioProcessing.spectrum);
+    draw();
+  }));
+  form.addEventListener("input", (event) => {
+    updateGain(event.target);
+    showFeedback("");
+    controls();
+  });
+  reset.addEventListener("click", () => {
+    setGains(sliders.map(() => 0));
+    showFeedback("");
+    controls();
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (fieldset.disabled || apply.disabled) return;
+    changing = true;
+    showFeedback("");
+    controls();
+    try {
+      const settings = await request("/api/player/equalizer", { gains: sliders.map((input) => Number(input.value)) });
+      saved = settings.gains;
+      setGains(saved);
+      if (state?.audioProcessing) state.audioProcessing.equalizer = settings;
+      showFeedback("Correction appliquée.");
+    } catch (error) {
+      showFeedback(error.message, true);
+    } finally {
+      changing = false;
+      renderEqualizer(state?.audioProcessing?.equalizer);
+    }
+  });
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      syncSampling();
+    }).observe(chart);
+  }
+  document.addEventListener("visibilitychange", syncSampling);
+  return {
+    render(snapshot) {
+      state = snapshot;
+      const processing = state?.audioProcessing;
+      if (processing?.spectrum) drawAxes(processing.spectrum);
+      renderEqualizer(processing?.equalizer);
+      syncSampling();
+    },
+  };
+}

@@ -17,6 +17,17 @@ MAP Station (*Multi-source Audio Player*) est un lecteur réseau pour Raspberry 
 
 Sources techniques [Shairport Sync](https://github.com/mikebrady/shairport-sync), [MPD](https://mpd.readthedocs.io/en/stable/user.html), [catalogue Apple](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/Searching.html), [RSS Apple Podcasts](https://podcasters.apple.com/support/823-podcast-requirements), [lecteur web Apple Music](https://support.apple.com/en-gb/guide/music-web-review/apdm8de77edb/web).
 
+## Analyse audio à l’écoute
+
+La page **À l’écoute** affiche un spectre en barres ou un spectrogramme défilant
+pendant la lecture des fichiers, radios et podcasts dans MAP Station. Cela inclut
+la lecture envoyée aux enceintes AirPlay 2 via OwnTone. La réception Bluetooth,
+AirPlay, YouTube Cast et la lecture dans Chromium passent par leurs propres lecteurs.
+
+L’égaliseur règle dix bandes de 32 Hz à 16 kHz, de −12 à +12 dB. **Appliquer**
+mémorise le réglage sur la station et recharge brièvement le lecteur MPD, qui reprend
+le titre en cours. **Remettre à plat** prépare le retour à 0 dB sur toutes les bandes.
+
 ## Installation sur le Pi
 
 Depuis le Terminal d’un Raspberry Pi sous Raspberry Pi OS Bookworm ou Trixie.

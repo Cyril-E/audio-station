@@ -264,6 +264,7 @@ function applySession(result) {
   if (!open) {
     $$("dialog[open]").forEach((dialog) => dialog.close());
     state = null;
+    audioTools.render(null);
     renderTabTitle();
     queueShown = queuePageSize;
     queueExtra = null;
@@ -1089,6 +1090,7 @@ function render() {
   $$(".launch-pi").forEach((button) => { button.disabled = !state.desktop || bluetooth || ytcast; });
   $("#close-service").hidden = !state.external;
   renderPlayer();
+  if (activePage === "overview") audioTools.render(state);
   renderQueue();
   renderBluetooth();
   renderYtcast();
@@ -2182,6 +2184,7 @@ function navigate() {
     return;
   }
   activePage = page;
+  audioTools.render(page === "overview" ? state : null);
   $$("[data-page]").forEach((node) => { node.hidden = node.id !== page; });
   $$("[data-route]").forEach((node) => {
     if (node.dataset.route === page) node.setAttribute("aria-current", "page");
@@ -2580,6 +2583,7 @@ window.addEventListener("hashchange", () => { if (canUseStation()) navigate(); }
 $$("[data-icon]").forEach((node) => { if (icons[node.dataset.icon]) node.innerHTML = icon(node.dataset.icon); });
 renderAppearance();
 buildServices();
+const audioTools = initAudioTools(api, isRemoteSource);
 checkSession();
 setInterval(refresh, 1800);
 setInterval(loadBluetoothDevices, 3000);
