@@ -373,8 +373,11 @@ def _restart(options):
         if container.returncode or container.stdout.strip() != "lxc":
             raise UpdateError("Le système ne reconnaît pas le conteneur LXC.")
     _write_status("restarting", "Redémarrage en cours…", boot=_boot_marker())
-    time.sleep(2)  # Let the web request return before stopping the station.
-    subprocess.run(["/usr/bin/systemctl", "--no-block", "reboot"], check=True, timeout=10)
+    subprocess.run(
+        ["/usr/bin/systemd-run", "--quiet", "--collect", "--unit=audio-station-reboot",
+         "--on-active=3s", "--timer-property=AccuracySec=1s", "/usr/bin/systemctl", "--no-block", "reboot"],
+        check=True, timeout=10,
+    )
 
 
 def run_installer():
