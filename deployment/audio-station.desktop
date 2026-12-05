@@ -1,5 +1,5 @@
 [Desktop Entry]
 Type=Application
-Name=Audio Station
+Name=MAP Station
 Exec=/opt/audio-station/start-desktop
 Terminal=false

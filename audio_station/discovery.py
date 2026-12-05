@@ -1,4 +1,4 @@
-"""Advertise and discover Audio Station instances with DNS-SD."""
+"""Advertise and discover MAP Station instances with DNS-SD."""
 
 from ipaddress import ip_address, ip_network
 import re
@@ -8,6 +8,7 @@ import subprocess
 import threading
 import uuid
 
+from . import APP_NAME
 from .station import StationError, save_json, read_json
 
 
@@ -103,7 +104,7 @@ class StationDiscovery:
             room = _unescape(txt.get("room") or service)
             version = txt.get("version", "")
             stations[identifier] = {
-                "id": identifier, "name": "".join(ch for ch in room if ch.isprintable())[:80] or "Audio Station",
+                "id": identifier, "name": "".join(ch for ch in room if ch.isprintable())[:80] or APP_NAME,
                 "address": address, "port": int(port), "version": version[:30] if version.isprintable() else "",
                 "sharing": txt.get("sharing") == "1",
             }

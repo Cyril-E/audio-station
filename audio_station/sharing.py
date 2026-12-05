@@ -1,4 +1,4 @@
-"""Offer a portable configuration to a nearby Audio Station."""
+"""Offer a portable configuration to a nearby MAP Station."""
 
 from base64 import b64decode, b64encode
 from contextlib import closing

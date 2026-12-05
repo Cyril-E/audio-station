@@ -133,13 +133,13 @@ def _directory(user):
     info = directory.lstat()
     if (not stat.S_ISDIR(info.st_mode) or info.st_uid != user.pw_uid or not is_local_storage(directory)
             or not str(directory).isprintable() or "%" in str(directory)):
-        raise ShareError("Le partage nécessite un dossier de dépôt local appartenant à Audio Station.")
+        raise ShareError("Le partage nécessite un dossier de dépôt local appartenant à MAP Station.")
     return directory
 
 
 def _share_config(user, directory):
     if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_-]*\$?", user.pw_name):
-        raise ShareError("Le compte local d’Audio Station n’est pas compatible avec Samba.")
+        raise ShareError("Le compte local de MAP Station n’est pas compatible avec Samba.")
     return f"""[{SHARE}]
     comment = Fichiers audio déposés sur le Pi
     path = {directory}
@@ -255,7 +255,7 @@ def _write_status(status, message):
 def apply_request():
     installation = _installation()
     if os.geteuid() != 0 or not installation:
-        raise SystemExit("La configuration SMB demande une installation système d’Audio Station.")
+        raise SystemExit("La configuration SMB demande une installation système de MAP Station.")
     uid, _ = installation
     try:
         _write_status("working", "Configuration du partage SMB…")

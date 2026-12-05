@@ -411,7 +411,7 @@ function renderAirplayOutput() {
   }
   const status = airplayOutputError || output.error || (output.available
     ? output.starting ? "Recherche des enceintes sur le réseau…"
-      : locked ? "La sortie AirPlay 2 est disponible pour le lecteur Audio Station."
+      : locked ? "La sortie AirPlay 2 est disponible pour le lecteur MAP Station."
       : output.ready ? choices.length ? "Choisissez une ou plusieurs enceintes." : "Aucune enceinte AirPlay 2 détectée."
         : "Lancez la recherche des enceintes sur le réseau."
     : "Installez OwnTone sur la station pour utiliser une sortie AirPlay 2.");
@@ -2007,7 +2007,7 @@ function navigate() {
   });
   text("#page-title", pages[page][0]);
   text("#page-subtitle", pages[page][1]);
-  document.title = page === "overview" ? "Audio Station" : `${pages[page][0]} · Audio Station`;
+  document.title = page === "overview" ? "MAP Station" : `${pages[page][0]} · MAP Station`;
   if (page === "library") {
     requestDlna();
     openLibrary(dlnaBrowse.source);

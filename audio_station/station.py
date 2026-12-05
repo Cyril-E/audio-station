@@ -192,7 +192,7 @@ class Station:
             fcntl.flock(self.state_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as err:
             self.state_lock.close()
-            raise StationError("Audio Station utilise déjà ce dossier de données.") from err
+            raise StationError("MAP Station utilise déjà ce dossier de données.") from err
         self.network = NetworkLibraries(state, self.mpd_endpoint, read_json, save_json)
 
     def _mpd_output_config(self):

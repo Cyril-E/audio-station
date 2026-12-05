@@ -1,4 +1,4 @@
-"""Verified releases from the Audio Station GitHub repository."""
+"""Verified releases from the MAP Station GitHub repository."""
 
 import argparse
 from dataclasses import dataclass
@@ -126,7 +126,7 @@ def _find_release():
         size = asset["size"]
         digest = asset.get("digest")
     except (KeyError, TypeError, AttributeError, StopIteration, json.JSONDecodeError, UnicodeError) as error:
-        raise UpdateError("La publication GitHub ne contient pas le paquet Audio Station.") from error
+        raise UpdateError("La publication GitHub ne contient pas le paquet MAP Station.") from error
     if type(size) is not int or not 0 < size <= MAX_RELEASE:
         raise UpdateError("Taille du paquet GitHub invalide.")
     if digest is not None:
@@ -182,7 +182,7 @@ def _extract(archive, project, release):
                 if (index >= MAX_FILES or path.is_absolute() or ".." in path.parts
                         or not path.parts or "\\" in member.name
                         or path.parts[0] not in {"audio_station", "deployment", "docs", "VERSION", "README.md", "LICENSE"}):
-                    raise UpdateError("Chemin invalide dans le paquet Audio Station.")
+                    raise UpdateError("Chemin invalide dans le paquet MAP Station.")
                 target = project.joinpath(*path.parts)
                 if member.isdir():
                     target.mkdir(parents=True, exist_ok=True)
@@ -194,7 +194,7 @@ def _extract(archive, project, release):
                 with target.open("xb") as file, tar.extractfile(member) as content:
                     shutil.copyfileobj(content, file)
     except (tarfile.TarError, OSError, EOFError) as error:
-        raise UpdateError("Le paquet Audio Station ne peut pas être extrait.") from error
+        raise UpdateError("Le paquet MAP Station ne peut pas être extrait.") from error
     if (not (project / "deployment/install.sh").is_file()
             or not (project / "audio_station/server.py").is_file()
             or not (project / "VERSION").is_file()
@@ -369,7 +369,7 @@ def run_installer():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Téléchargement et mise à jour d’Audio Station")
+    parser = argparse.ArgumentParser(description="Téléchargement et mise à jour de MAP Station")
     operation = parser.add_mutually_exclusive_group(required=True)
     operation.add_argument("--bootstrap", type=Path, metavar="DOSSIER")
     operation.add_argument("--install-request", action="store_true")

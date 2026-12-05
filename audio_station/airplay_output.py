@@ -12,6 +12,8 @@ import socket
 import subprocess
 import time
 
+from . import APP_NAME
+
 
 LOG = logging.getLogger(__name__)
 HOST = "127.0.0.1"
@@ -82,7 +84,7 @@ class AirplayOutput:
             f'  tcp_bind_address = "{HOST}"\n'
             '  trusted_networks = { "localhost" }\n'
             '  websocket_port = 0\n  speaker_autoselect = false\n}\n'
-            f'library {{\n  name = "Audio Station"\n  port = {self.port}\n'
+            f'library {{\n  name = "{APP_NAME}"\n  port = {self.port}\n'
             f'  directories = {{ {json.dumps(str(self.fifo.parent), ensure_ascii=False)} }}\n'
             '  pipe_autostart = true\n  follow_symlinks = false\n}\n'
             'audio { type = "disabled" }\n'

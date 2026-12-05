@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
     cat <<'TXT'
-Créer un conteneur Audio Station depuis le dépôt ou le paquet extrait.
+Créer un conteneur MAP Station depuis le dépôt ou le paquet extrait.
 
 bash deployment/proxmox.sh [--ctid ID] [--hostname NOM] [--storage STOCKAGE]
                             [--template-storage STOCKAGE] [--template VOLUME]
@@ -65,7 +65,7 @@ case "$architecture" in
 esac
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 if [[ ! -f $project/deployment/install.sh || ! -f $project/VERSION ]]; then
-    echo "Lancez le script depuis un dépôt Audio Station ou un paquet Audio Station extrait." >&2
+    echo "Lancez le script depuis un dépôt MAP Station ou un paquet MAP Station extrait." >&2
     exit 1
 fi
 if [[ -z $ctid ]]; then

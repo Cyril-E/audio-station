@@ -1,4 +1,4 @@
-// Audio Station integration for the Connected Home over IP Linux casting app.
+// MAP Station integration for the Connected Home over IP Linux casting app.
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>

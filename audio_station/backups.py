@@ -28,7 +28,7 @@ def create(station, dlna):
 def restore(station, dlna, backup):
     if (backup.get("format") != FORMAT or type(backup.get("schema")) is not int
             or backup["schema"] != SCHEMA or not isinstance(backup.get("station"), dict)):
-        raise StationError("Ce fichier n’est pas une sauvegarde Audio Station prise en charge.")
+        raise StationError("Ce fichier n’est pas une sauvegarde MAP Station prise en charge.")
     output = backup.get("output")
     if (not isinstance(output, dict) or output.get("backend") not in ("alsa", "pulse", "null")
             or not isinstance(output.get("device"), str) or not output["device"].isprintable()

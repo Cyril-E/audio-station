@@ -1,5 +1,5 @@
 [Unit]
-Description=Audio Station
+Description=MAP Station
 After=network.target avahi-daemon.service nqptp.service
 Wants=avahi-daemon.service
 

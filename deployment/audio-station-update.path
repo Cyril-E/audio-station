@@ -1,5 +1,5 @@
 [Unit]
-Description=Surveiller les demandes de mise à jour d’Audio Station
+Description=Surveiller les demandes de mise à jour de MAP Station
 
 [Path]
 PathExists=/var/spool/audio-station-updates/update-request.json
