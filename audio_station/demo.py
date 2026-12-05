@@ -120,20 +120,18 @@ class DemoStation:
 
     def bluetooth_action(self, data):
         with self.lock:
-            match data.get("action"):
-                case "enable":
-                    if self.bluetooth_active:
-                        return
-                    self.bluetooth_active = True
-                    self.bluetooth_name = self.preferences["bluetoothName"]
-                    self.position, self.playback = 0, "idle"
+            action = data.get("action")
+            match action:
+                case "enable" | "pair":
+                    if not self.bluetooth_active:
+                        self.bluetooth_active = True
+                        self.bluetooth_name = self.preferences["bluetoothName"]
+                        self.position, self.playback = 0, "idle"
+                    if action == "pair":
+                        self.pair_until = time.monotonic() + 120
                 case "disable":
                     self.bluetooth_active = False
                     self.pair_until = 0
-                case "pair":
-                    if not self.bluetooth_active:
-                        raise StationError("Activez le mode Bluetooth avant le jumelage.", 409)
-                    self.pair_until = time.monotonic() + 120
                 case _:
                     raise StationError("Commande Bluetooth inconnue.")
 

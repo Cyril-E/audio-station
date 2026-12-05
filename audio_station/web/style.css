@@ -244,6 +244,9 @@ svg { width: 20px; height: 20px; display: block; flex: 0 0 auto; }
 .source-card { position: relative; text-align: left; color: var(--ink); padding: 14px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); min-height: 126px; transition: border-color .16s, transform .16s; min-width: 0; }
 .source-card:hover { border-color: var(--scroll-thumb); transform: translateY(-2px); }
 .source-card.is-active { border-color: var(--scroll-thumb); background: var(--soft); }
+.bluetooth-source-main { display: block; width: 100%; color: inherit; background: transparent; padding: 0; border: 0; text-align: left; }
+.bluetooth-source .bluetooth-shortcut { min-height: 32px; margin-top: 5px; font-size: .75rem; }
+.bluetooth-shortcut:disabled { color: var(--muted); text-decoration: none; }
 .source-card strong, .source-card small { display: block; overflow-wrap: anywhere; }
 .source-card strong { margin-top: 10px; font-size: .85rem; line-height: 1.25; }
 .source-card small { color: var(--muted); margin-top: 4px; font-size: .73rem; line-height: 1.3; }
@@ -352,9 +355,9 @@ input[type="text"], input[type="url"], select { border: 1px solid var(--input-li
 #station-share-dialog .share-options label + label { margin-top: 9px; }
 #mcp-address, #mcp-token, #player-api-address, #player-api-token { width: 100%; }
 #player-api-controls { display: grid; gap: 13px; min-width: 0; border: 0; margin: 0; padding: 0; }
-.player-api-devices { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
-.player-api-devices:empty { display: none; }
-.player-api-devices li { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; align-items: center; padding-top: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.player-api-devices, .bluetooth-devices { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.player-api-devices:empty, .bluetooth-devices:empty { display: none; }
+.player-api-devices li, .bluetooth-devices li { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; align-items: center; padding-top: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .local-upload { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 13px; margin-top: 14px; border: 1px dashed var(--line); border-radius: 10px; }
 .local-upload.is-over { border-color: var(--green); background: var(--mint); }
 .local-upload strong { display: block; font-size: .9rem; margin-bottom: 3px; }
@@ -465,6 +468,10 @@ dialog::backdrop { background: rgb(14 41 31 / 47%); }
 .dialog-body h2 { font-size: 1.42rem; letter-spacing: -.04em; margin: 8px 0; }
 .dialog-body p { color: var(--muted); margin-bottom: 17px; line-height: 1.45; }
 .dialog-body .inline-error { color: var(--danger); }
+.bluetooth-devices-panel { margin-bottom: 18px; }
+.bluetooth-devices-panel h3 { font-size: .95rem; margin-bottom: 7px; }
+.bluetooth-devices-panel .settings-hint { margin-bottom: 8px; }
+.bluetooth-devices small { display: block; color: var(--muted); }
 .dialog-actions { justify-content: flex-end; }
 .toast { position: fixed; z-index: 5; bottom: 22px; right: 24px; max-width: min(410px, calc(100% - 40px)); padding: 12px 15px; border-radius: 10px; background: var(--deep); color: white; box-shadow: 0 6px 26px #142c2340; font-size: .9rem; }
 .toast.error { background: #823a31; }

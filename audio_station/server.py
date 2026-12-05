@@ -269,6 +269,8 @@ class Request(BaseHTTPRequestHandler):
             self._json(station.queue_window(offset, count))
         elif parsed.path == "/api/outputs":
             self._json(station.outputs())
+        elif parsed.path == "/api/bluetooth/devices":
+            self._json({"devices": []} if self.server.demo else station.bluetooth_devices())
         elif parsed.path == "/api/update":
             self._json(update_status(self.server.state_dir, demo=self.server.demo))
         elif parsed.path == "/api/mcp":
@@ -495,6 +497,11 @@ class Request(BaseHTTPRequestHandler):
             station.external_action(data)
         elif self.path == "/api/bluetooth":
             station.bluetooth_action(data)
+        elif self.path == "/api/bluetooth/devices":
+            if self.server.demo:
+                raise StationError("Le jumelage des appareils nécessite un récepteur Bluetooth.", 409)
+            self._json(station.bluetooth_devices(data))
+            return
         elif self.path == "/api/ytcast":
             if self.server.demo:
                 raise StationError("Le récepteur YouTube est disponible sur le Pi.", 409)

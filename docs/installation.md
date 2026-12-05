@@ -52,7 +52,11 @@ Vous pouvez également définir la sortie dès l’installation en mode Lite ave
 
 Dans **Réglages**, renseignez séparément le nom de la pièce et les noms AirPlay et Bluetooth. Si une diffusion AirPlay est en cours, le récepteur annonce le nouveau nom après cette diffusion. Le nom Bluetooth s’applique à la prochaine activation du mode.
 
-Pour écouter avec AirPlay depuis un iPhone, ouvrez le Centre de contrôle, touchez l’icône AirPlay de la lecture et choisissez le nom configuré. Pour jumeler un appareil Bluetooth, ouvrez **Bluetooth** dans MAP Station, activez le mode et cliquez sur **Jumeler un appareil**. Sur l’iPhone, choisissez son nom dans **Réglages → Bluetooth** dans les deux minutes. Réglez le volume sur l’appareil qui diffuse. Quittez le mode Bluetooth dans MAP Station pour retrouver AirPlay et le lecteur réseau.
+Pour écouter avec AirPlay depuis un iPhone, ouvrez le Centre de contrôle, touchez l’icône AirPlay de la lecture et choisissez le nom configuré.
+
+Pour jumeler un appareil Bluetooth, cliquez sur **Jumeler un appareil** dans la carte **Bluetooth**. Ce bouton active le récepteur et ouvre le jumelage pendant deux minutes. Sur l’iPhone, sélectionnez le nom Bluetooth de la station dans **Réglages → Bluetooth**. Terminez une diffusion AirPlay ou YouTube Cast en cours avant de passer au Bluetooth.
+
+La fenêtre **Bluetooth** affiche les appareils jumelés et leur état de connexion. **Oublier** retire le jumelage de l’appareil choisi. Pour réutiliser un appareil déjà jumelé, cliquez sur **Activer le Bluetooth**. Réglez le volume sur l’appareil qui diffuse. Quittez le mode Bluetooth dans MAP Station pour retrouver AirPlay et le lecteur réseau.
 
 ### AirPlay 2 et multiroom
 

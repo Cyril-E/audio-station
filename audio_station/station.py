@@ -979,6 +979,25 @@ class Station:
         self.device = self.bluetooth.device = device
         self._restore_hardware_mixer()
 
+    def _enable_bluetooth(self, status):
+        if not status["available"]:
+            raise StationError(status["error"] or "Le récepteur Bluetooth est indisponible.", 503)
+        self._select_player()
+        if self._running(self.mpd_process):
+            with self._mpd() as mpd:
+                self._checkpoint_podcast(mpd)
+                mpd.command("stop")
+        receiver = self.airplay_process
+        self._terminate_airplay()
+        self.attempt_airplay = 0
+        if self._running(receiver):
+            try:
+                receiver.wait(timeout=4)
+            except subprocess.TimeoutExpired as error:
+                raise StationError("AirPlay se ferme. Réessayez dans quelques secondes.", 409) from error
+        self.bluetooth.start(self.preferences["bluetoothName"])
+        self.bluetooth_selected = True
+
     def bluetooth_action(self, data):
         action = data.get("action")
         with self.lock:
@@ -987,31 +1006,35 @@ class Station:
                     self.bluetooth.stop()
                     self.bluetooth_selected = False
                     self.attempt_airplay = 0
-                elif action == "pair":
-                    self.bluetooth.pair()
-                elif action == "enable":
+                elif action in ("enable", "pair"):
                     status = self.bluetooth.status()
-                    if status["active"]:
-                        return
-                    if not status["available"]:
-                        raise StationError(status["error"] or "Le récepteur Bluetooth est indisponible.", 503)
-                    self._select_player()
-                    if self._running(self.mpd_process):
-                        with self._mpd() as mpd:
-                            self._checkpoint_podcast(mpd)
-                            mpd.command("stop")
-                    receiver = self.airplay_process
-                    self._terminate_airplay()
-                    self.attempt_airplay = 0
-                    if self._running(receiver):
+                    activating = not status["active"]
+                    if activating:
+                        self._enable_bluetooth(status)
+                    if action == "pair":
                         try:
-                            receiver.wait(timeout=4)
-                        except subprocess.TimeoutExpired as error:
-                            raise StationError("AirPlay se ferme. Réessayez dans quelques secondes.", 409) from error
-                    self.bluetooth.start(self.preferences["bluetoothName"])
-                    self.bluetooth_selected = True
+                            self.bluetooth.pair()
+                        except BluetoothError:
+                            if activating:
+                                try:
+                                    self.bluetooth.stop()
+                                except BluetoothError as error:
+                                    LOG.warning("Impossible de quitter le mode Bluetooth : %s", error)
+                                else:
+                                    self.bluetooth_selected = False
+                            raise
                 else:
                     raise StationError("Commande Bluetooth inconnue.")
+            except BluetoothError as error:
+                raise StationError(str(error), 409) from error
+
+    def bluetooth_devices(self, data=None):
+        forget = None if data is None else data.get("address", "")
+        if data is not None and not isinstance(forget, str):
+            raise StationError("Adresse Bluetooth invalide.")
+        with self.lock:
+            try:
+                return {"devices": self.bluetooth.devices(forget=forget)}
             except BluetoothError as error:
                 raise StationError(str(error), 409) from error
 

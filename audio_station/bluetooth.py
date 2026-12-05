@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import logging
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import threading
@@ -21,6 +22,7 @@ AGENT_PATH = "/org/audiostation/BluetoothAgent"
 MANAGER = "org.freedesktop.DBus.ObjectManager"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 PAIRING_SECONDS = 120
+ADDRESS = re.compile(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
 A2DP_SOURCE = "0000110a-0000-1000-8000-00805f9b34fb"
 AUDIO_SERVICES = {
     A2DP_SOURCE,
@@ -105,7 +107,7 @@ class BluetoothReceiver:
             import dbus
 
             try:
-                return bool(self._adapters(dbus, dbus.SystemBus()))
+                return bool(self._adapters(self._objects(dbus, dbus.SystemBus())))
             except dbus.DBusException:
                 return False
         return any(Path("/sys/class/bluetooth").glob(self.adapter or "hci[0-9]*"))
@@ -147,12 +149,52 @@ class BluetoothReceiver:
         except self._dbus.DBusException:
             return False
 
-    def _adapters(self, dbus, bus):
+    def _objects(self, dbus, bus):
         manager = dbus.Interface(bus.get_object(BLUEZ, "/", introspect=False), MANAGER)
-        return [(path, props) for path, values in manager.GetManagedObjects(timeout=2).items()
+        return manager.GetManagedObjects(timeout=2)
+
+    def _adapters(self, objects):
+        return [(path, props) for path, values in objects.items()
                 if (props := values.get(ADAPTER)) and self.adapter in (
                     None, str(path).rsplit("/", 1)[-1], str(props.get("Address", "")).upper(),
                 )]
+
+    def devices(self, *, forget=None):
+        if not self._dependencies:
+            raise BluetoothError("Le récepteur Bluetooth n’est pas installé sur cette station.")
+        if forget is not None:
+            if not isinstance(forget, str) or not ADDRESS.fullmatch(forget):
+                raise BluetoothError("Adresse Bluetooth invalide.")
+            forget = forget.upper()
+
+        import dbus
+
+        try:
+            bus = dbus.SystemBus()
+            objects = self._objects(dbus, bus)
+            adapters = self._adapters(objects)
+            if not adapters:
+                raise BluetoothError("Aucun adaptateur Bluetooth n’est disponible pour cette station.")
+            adapter = min(adapters, key=lambda item: (item[0] != self._adapter, item[0]))[0]
+            paired = []
+            for path, values in objects.items():
+                device = values.get(DEVICE, {})
+                if device.get("Adapter") != adapter or not device.get("Paired"):
+                    continue
+                address = str(device.get("Address", "")).upper()
+                if not ADDRESS.fullmatch(address):
+                    continue
+                if address == forget:
+                    endpoint = bus.get_object(BLUEZ, adapter, introspect=False)
+                    dbus.Interface(endpoint, ADAPTER).RemoveDevice(dbus.ObjectPath(path), timeout=3)
+                    continue
+                name = str(device.get("Alias") or device.get("Name") or address).strip()
+                paired.append({"address": address, "name": name if name.isprintable() else address,
+                               "connected": bool(device.get("Connected"))})
+        except dbus.DBusException as error:
+            LOG.warning("Impossible de gérer les appareils Bluetooth jumelés : %s", error)
+            raise BluetoothError("Le système Bluetooth n’a pas pu traiter la demande.") from error
+        return sorted(paired, key=lambda device: (device["name"].casefold(), device["address"]))
 
     def _open(self):
         import dbus
@@ -165,7 +207,7 @@ class BluetoothReceiver:
         self._bus = dbus.SystemBus(private=True)
         if not self._bus.name_has_owner(BLUEALSA):
             raise BluetoothError("Le service audio Bluetooth BlueALSA est indisponible.")
-        adapters = self._adapters(dbus, self._bus)
+        adapters = self._adapters(self._objects(dbus, self._bus))
         if not adapters:
             raise BluetoothError("Aucun adaptateur Bluetooth n’est disponible pour cette station.")
         self._adapter, self._previous = min(adapters)

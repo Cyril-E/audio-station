@@ -118,10 +118,14 @@
               <span class="source-icon green" data-icon="airplay"></span><span class="source-arrow" data-icon="arrow"></span>
               <strong>AirPlay</strong><small id="airplay-card-status">Récepteur réseau</small>
             </button>
-            <button type="button" class="source-card" data-dialog="bluetooth" aria-haspopup="dialog" id="bluetooth-card">
-              <span class="source-icon blue" data-icon="bluetooth"></span><span class="source-arrow" data-icon="arrow"></span>
-              <strong>Bluetooth</strong><small id="bluetooth-card-status">Vérification…</small>
-            </button>
+            <div class="source-card bluetooth-source" id="bluetooth-card">
+              <button type="button" class="bluetooth-source-main" data-dialog="bluetooth" aria-haspopup="dialog">
+                <span class="source-icon blue" data-icon="bluetooth"></span><span class="source-arrow" data-icon="arrow"></span>
+                <strong>Bluetooth</strong><small id="bluetooth-card-status">Vérification…</small>
+              </button>
+              <button type="button" class="text-button bluetooth-shortcut" id="pair-bluetooth" data-dialog="bluetooth"
+                data-bluetooth="pair" aria-haspopup="dialog" aria-describedby="bluetooth-card-status" hidden disabled>Jumeler un appareil</button>
+            </div>
             <a class="source-card" href="#library">
               <span class="source-icon sand" data-icon="library"></span><span class="source-arrow" data-icon="arrow"></span>
               <strong>Bibliothèque NAS</strong><small id="library-card-status">Musique du réseau</small>
@@ -521,11 +525,16 @@
       <h2 id="bluetooth-heading">Écouter en Bluetooth</h2>
       <p id="bluetooth-detail" role="status">Vérification du récepteur…</p>
       <p class="inline-error" id="bluetooth-error" role="alert" hidden></p>
+      <section class="bluetooth-devices-panel" id="bluetooth-devices-panel" aria-labelledby="bluetooth-devices-heading" hidden>
+        <h3 id="bluetooth-devices-heading">Appareils jumelés</h3>
+        <p id="bluetooth-devices-status" class="settings-hint" role="status"></p>
+        <ul class="bluetooth-devices" id="bluetooth-devices"></ul>
+      </section>
       <div class="dialog-actions">
-        <button class="button secondary" type="button" data-dismiss>Fermer</button>
-        <button class="button primary" type="button" data-bluetooth="enable" disabled>Activer le Bluetooth</button>
+        <button class="button secondary" type="button" data-dismiss autofocus>Fermer</button>
+        <button class="button secondary" type="button" data-bluetooth="enable" disabled>Activer le Bluetooth</button>
         <button class="button secondary" type="button" data-bluetooth="disable" hidden>Quitter le mode Bluetooth</button>
-        <button class="button primary" type="button" data-bluetooth="pair" hidden>Jumeler un appareil</button>
+        <button class="button primary" type="button" data-bluetooth="pair" disabled>Jumeler un appareil</button>
       </div>
     </div>
   </dialog>
