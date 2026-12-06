@@ -1090,7 +1090,7 @@ function render() {
   $$(".launch-pi").forEach((button) => { button.disabled = !state.desktop || bluetooth || ytcast; });
   $("#close-service").hidden = !state.external;
   renderPlayer();
-  if (activePage === "overview") audioTools.render(state);
+  audioTools.render(state, activePage === "overview");
   renderQueue();
   renderBluetooth();
   renderYtcast();
@@ -1135,6 +1135,18 @@ async function change(path, payload, message, onError = (error) => toast(error.m
   }
 }
 const player = (action, value, message) => change("/api/player", { action, value }, message);
+
+async function requestAudioTools(path, data) {
+  if (data === undefined) return api(path);
+  // Invalidate older player snapshots before saving a correction.
+  requests++;
+  pending++;
+  try {
+    return await api(path, data);
+  } finally {
+    pending--;
+  }
+}
 
 async function changeBluetooth(action) {
   if (changingBluetooth) return;
@@ -2184,7 +2196,7 @@ function navigate() {
     return;
   }
   activePage = page;
-  audioTools.render(page === "overview" ? state : null);
+  audioTools.render(state, page === "overview");
   $$("[data-page]").forEach((node) => { node.hidden = node.id !== page; });
   $$("[data-route]").forEach((node) => {
     if (node.dataset.route === page) node.setAttribute("aria-current", "page");
@@ -2583,7 +2595,7 @@ window.addEventListener("hashchange", () => { if (canUseStation()) navigate(); }
 $$("[data-icon]").forEach((node) => { if (icons[node.dataset.icon]) node.innerHTML = icon(node.dataset.icon); });
 renderAppearance();
 buildServices();
-const audioTools = initAudioTools(api, isRemoteSource);
+const audioTools = initAudioTools(requestAudioTools, isRemoteSource);
 checkSession();
 setInterval(refresh, 1800);
 setInterval(loadBluetoothDevices, 3000);

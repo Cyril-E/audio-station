@@ -144,7 +144,7 @@
               <span data-icon="settings"></span><strong>Égaliseur</strong>
               <span id="equalizer-status">À plat</span><span class="equalizer-chevron" data-icon="chevron"></span>
             </summary>
-            <form id="equalizer-form">
+            <div id="equalizer-controls">
               <fieldset aria-label="Égalisation et balance" disabled>
                 <p class="equalizer-gain-label">Gain (dB)</p>
                 <div class="equalizer-bands"></div>
@@ -162,11 +162,10 @@
                 </div>
                 <div class="equalizer-actions">
                   <button class="button secondary" type="button" id="equalizer-reset">Remettre à plat</button>
-                  <button class="button primary" type="submit">Appliquer</button>
                 </div>
               </fieldset>
               <p class="equalizer-feedback" role="status" hidden></p>
-            </form>
+            </div>
           </details>
         </section>
 

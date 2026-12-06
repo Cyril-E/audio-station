@@ -24,12 +24,13 @@ pendant la lecture des fichiers, radios et podcasts dans MAP Station. Cela inclu
 la lecture envoyée aux enceintes AirPlay 2 via OwnTone. La réception Bluetooth,
 AirPlay, YouTube Cast et la lecture dans Chromium passent par leurs propres lecteurs.
 
-L’égaliseur règle dix bandes de 32 Hz à 16 kHz, de −12 à +12 dB. **Appliquer**
-mémorise le réglage sur la station et recharge brièvement le lecteur MPD, qui reprend
-le titre en cours. **Remettre à plat** prépare le retour à 0 dB sur toutes les bandes.
+L’égaliseur règle dix bandes de 32 Hz à 16 kHz, de −12 à +12 dB. Les réglages
+s’appliquent automatiquement après le relâchement du curseur ou une courte pause
+au clavier. Le lecteur se recharge brièvement et reprend le titre en cours.
+**Remettre à plat** rétablit 0 dB sur toutes les bandes.
 Le curseur horizontal **Volume du lecteur** reste accessible lorsque l’égaliseur est replié.
 Dans l’égaliseur, la **Balance stéréo** atténue le canal opposé à la direction choisie.
-**Centrer** ramène le curseur au milieu. Sélectionnez **Appliquer** pour mémoriser le réglage.
+**Centrer** rétablit automatiquement l’équilibre. La station mémorise les réglages.
 Les sources multicanales sont mixées en stéréo lorsque la balance est décalée.
 
 ## Installation sur le Pi
