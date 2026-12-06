@@ -1,10 +1,13 @@
 from array import array
 import bisect
+from contextlib import nullcontext
 import math
 import unittest
+from unittest.mock import Mock, patch
 
 from audio_station.audio_processing import (EQ_FREQUENCIES, FFT_SIZE, FLAT, FLOOR_DB, SAMPLE_RATE,
                                             FrequencyAnalysis, equalizer_gains, filter_config)
+from audio_station.station import Station
 
 
 class AudioProcessingTests(unittest.TestCase):
@@ -48,3 +51,22 @@ class AudioProcessingTests(unittest.TestCase):
         peak = bisect.bisect_right(analysis.edges, 1000) - 1
         self.assertEqual(levels.index(max(levels)), peak)
         self.assertAlmostEqual(levels[peak], -6, delta=1)
+
+
+class EqualizerStartupTests(unittest.TestCase):
+    def test_keeps_saved_correction_when_mpd_socket_is_slow(self):
+        station = Station.__new__(Station)
+        station.equalizer = (5,) + FLAT[1:]
+        station.balance = -20
+        station.equalizer_error = ""
+        station.mpd_process = Mock()
+        station.mpd_process.poll.return_value = None
+        station._mpd = Mock(side_effect=[FileNotFoundError(), nullcontext()])
+        station._start_mpd = Mock()
+        station._stop_mpd = Mock()
+        with patch("audio_station.station.time") as clock:
+            clock.monotonic.side_effect = [0, 0, 3.2]
+            station._start_player()
+        station._start_mpd.assert_called_once_with(station.equalizer, station.balance)
+        station._stop_mpd.assert_not_called()
+        self.assertEqual(station.equalizer_error, "")

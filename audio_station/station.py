@@ -35,6 +35,10 @@ LOG = logging.getLogger(__name__)
 PAGE = 100
 QUEUE_PAGE = 200
 QUEUE_LIMIT = 16_384
+MPD_READY_TIMEOUT = 8
+MPD_STOP_TIMEOUT = 5
+# Allow time to restart with the new correction and to restore the previous one on failure.
+EQUALIZER_REQUEST_TIMEOUT = 2 * (MPD_READY_TIMEOUT + MPD_STOP_TIMEOUT) + 4
 HOOK = Path(__file__).with_name("airplay_hook.py").resolve()
 
 
@@ -266,18 +270,20 @@ class Station:
         if self._running(self.mpd_process):
             self.mpd_process.terminate()
             try:
-                self.mpd_process.wait(timeout=5)
+                self.mpd_process.wait(timeout=MPD_STOP_TIMEOUT)
             except subprocess.TimeoutExpired as error:
                 raise StationError("Le lecteur se ferme. Réessayez dans quelques secondes.", 409) from error
 
     def _ready_mpd(self):
-        deadline = time.monotonic() + 2.5
+        deadline = time.monotonic() + MPD_READY_TIMEOUT
         while self._running(self.mpd_process) and time.monotonic() < deadline:
             try:
                 return self._mpd()
             except (OSError, MpdError):
                 time.sleep(0.05)
-        raise MpdError("Le lecteur n’a pas redémarré.")
+        if self._running(self.mpd_process):
+            raise MpdError(f"Le lecteur n’a pas répondu dans les {MPD_READY_TIMEOUT} secondes.")
+        raise MpdError("Le lecteur s’est arrêté avant d’être prêt.")
 
     def _start_player(self):
         gains, balance = (FLAT, 0) if self.equalizer_error else (self.equalizer, self.balance)
@@ -286,9 +292,10 @@ class Station:
             try:
                 with self._ready_mpd():
                     pass
-            except MpdError:
+                LOG.info("Réglages de l’égaliseur et de la balance chargés.")
+            except MpdError as error:
                 self._stop_mpd()
-                self.equalizer_error = "Le lecteur a démarré sans correction. Vérifiez la prise en charge du filtre FFmpeg par MPD."
+                self.equalizer_error = f"Le lecteur a démarré sans correction. {error}"
                 LOG.warning("%s", self.equalizer_error)
                 self._start_mpd(FLAT, 0)
 
@@ -320,7 +327,7 @@ class Station:
             result = Future()
             self.equalizer_request = gains, balance, result
         try:
-            return result.result(timeout=16)
+            return result.result(timeout=EQUALIZER_REQUEST_TIMEOUT)
         except TimeoutError as error:
             result.cancel()
             raise StationError("Le lecteur n’a pas confirmé le réglage. Vérifiez la correction affichée.", 503) from error
