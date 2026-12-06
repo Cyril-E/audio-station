@@ -146,6 +146,13 @@
             </summary>
             <div id="equalizer-controls">
               <fieldset aria-label="Égalisation et balance" disabled>
+                <div class="equalizer-presets">
+                  <label for="equalizer-preset">
+                    <span class="stack-label">Préréglage</span>
+                    <select id="equalizer-preset" disabled><option value="">Aucun préréglage</option></select>
+                  </label>
+                  <button class="button secondary" type="button" id="save-equalizer-preset">Enregistrer ce réglage</button>
+                </div>
                 <p class="equalizer-gain-label">Gain (dB)</p>
                 <div class="equalizer-bands"></div>
                 <div class="stereo-balance">
@@ -571,6 +578,17 @@
     </section>
   </main>
 
+  <dialog id="equalizer-preset-dialog" aria-labelledby="equalizer-preset-title">
+    <form class="dialog-body fields">
+      <h2 id="equalizer-preset-title">Enregistrer un préréglage</h2>
+      <label><span class="stack-label">Nom du préréglage</span><input name="name" type="text" maxlength="60" required autofocus></label>
+      <p class="inline-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="button secondary" type="button" data-dismiss>Annuler</button>
+        <button class="button primary" type="submit">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="airplay-dialog">
     <div class="dialog-body">
       <span class="source-icon green" data-icon="airplay"></span>

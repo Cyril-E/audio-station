@@ -17,6 +17,13 @@ function initAudioTools(request, isRemoteSource) {
   const center = equalizer.querySelector("#center-balance");
   const reset = equalizer.querySelector("#equalizer-reset");
   const feedback = equalizer.querySelector(".equalizer-feedback");
+  const presetSelect = equalizer.querySelector("#equalizer-preset");
+  const savePreset = equalizer.querySelector("#save-equalizer-preset");
+  const presetDialog = document.querySelector("#equalizer-preset-dialog");
+  const presetForm = presetDialog.querySelector("form");
+  const presetName = presetForm.elements.name;
+  const presetSubmit = presetForm.querySelector('button[type="submit"]');
+  const presetError = presetForm.querySelector(".inline-error");
   const eqStatus = panel.querySelector("#equalizer-status");
   const interval = 150;
   const rows = 60;
@@ -34,7 +41,9 @@ function initAudioTools(request, isRemoteSource) {
   let sliders = [];
   let applyTimer;
   let applying = false;
-  let applyQueued = false;
+  let pendingSettings = null;
+  let presets = [];
+  let settingsToSave;
 
   function spectrumMessage(text) {
     if (notice.textContent !== text) notice.textContent = text;
@@ -173,11 +182,25 @@ function initAudioTools(request, isRemoteSource) {
     return first.balance === second.balance && sameGains(first.gains, second.gains);
   }
 
+  function renderPresets(items) {
+    if (items.length !== presets.length || items.some((item, index) => item.name !== presets[index].name)) {
+      const current = presetSelect.value;
+      const placeholder = new Option(items.length ? "Réglage personnalisé" : "Aucun préréglage", "");
+      placeholder.disabled = true;
+      presetSelect.replaceChildren(placeholder, ...items.map(({ name }) => new Option(name, name)));
+      presetSelect.value = current;
+    }
+    presets = items;
+    presetSelect.disabled = presets.length === 0;
+  }
+
   function renderControls() {
     const settings = currentSettings();
     fieldset.disabled = !state?.audioProcessing?.equalizer?.available || isRemoteSource(state?.source);
     reset.disabled = settings.gains.every((gain) => gain === 0);
     center.disabled = settings.balance === 0;
+    const matches = presets.filter((item) => sameSettings(item, settings));
+    presetSelect.value = matches.find((item) => item.name === presetSelect.value)?.name ?? matches[0]?.name ?? "";
   }
 
   function showFeedback(message, error = false) {
@@ -210,8 +233,10 @@ function initAudioTools(request, isRemoteSource) {
     if (!applying) {
       const current = currentSettings();
       const next = { gains: settings.gains, balance: settings.balance ?? 0 };
-      if (!applied || sameGains(current.gains, applied.gains)) setGains(next.gains);
-      if (!applied || current.balance === applied.balance) setBalance(next.balance);
+      if (!applied || (!pendingSettings && sameSettings(current, applied))) {
+        setGains(next.gains);
+        setBalance(next.balance);
+      }
       applied = next;
     }
     eqStatus.textContent = !settings.available ? "Indisponible" :
@@ -222,23 +247,25 @@ function initAudioTools(request, isRemoteSource) {
 
   function cancelApply() {
     clearTimeout(applyTimer);
-    applyQueued = false;
+    applyTimer = null;
+    pendingSettings = null;
   }
 
   function scheduleApply() {
     cancelApply();
+    pendingSettings = currentSettings();
     renderControls();
     if (!applying) showFeedback("");
     applyTimer = setTimeout(() => {
-      applyQueued = true;
+      applyTimer = null;
       applySettings();
     }, applyDelay);
   }
 
   async function applySettings() {
-    if (applying || !applyQueued || !applied) return;
-    applyQueued = false;
-    const settings = currentSettings();
+    if (applying || applyTimer || !pendingSettings || !applied) return;
+    const settings = pendingSettings;
+    pendingSettings = null;
     if (sameSettings(settings, applied)) return;
     applying = true;
     showFeedback("Application…");
@@ -269,12 +296,57 @@ function initAudioTools(request, isRemoteSource) {
     if (state?.audioProcessing?.spectrum) drawAxes(state.audioProcessing.spectrum);
     draw();
   }));
-  equalizer.addEventListener("input", (event) => {
+  function sliderChanged(event) {
     if (event.target === balance) updateBalance();
-    else updateGain(event.target);
+    else if (sliders.includes(event.target)) updateGain(event.target);
+    else return;
+    scheduleApply();
+  }
+
+  equalizer.addEventListener("input", sliderChanged);
+  equalizer.addEventListener("change", sliderChanged);
+  presetSelect.addEventListener("change", () => {
+    const preset = presets.find((item) => item.name === presetSelect.value);
+    if (!preset) return;
+    setGains(preset.gains);
+    setBalance(preset.balance);
     scheduleApply();
   });
-  equalizer.addEventListener("change", scheduleApply);
+  savePreset.addEventListener("click", () => {
+    settingsToSave = currentSettings();
+    presetForm.reset();
+    presetError.hidden = true;
+    presetDialog.showModal();
+  });
+  presetForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (presetSubmit.disabled) return;
+    savePreset.disabled = true;
+    presetSubmit.disabled = true;
+    presetError.hidden = true;
+    try {
+      const result = await request("/api/player/equalizer/presets", { ...settingsToSave, name: presetName.value });
+      if (state?.audioProcessing) {
+        state.audioProcessing.equalizerPresets = result.presets;
+        renderPresets(result.presets);
+        presetSelect.value = result.presets[result.presets.length - 1].name;
+        renderControls();
+        showFeedback("Préréglage enregistré.");
+      }
+      presetDialog.close();
+    } catch (error) {
+      if (presetDialog.open) {
+        presetError.textContent = error.message;
+        presetError.hidden = false;
+        presetName.focus();
+      } else {
+        showFeedback(error.message, true);
+      }
+    } finally {
+      savePreset.disabled = false;
+      presetSubmit.disabled = false;
+    }
+  });
   reset.addEventListener("click", () => {
     setGains(sliders.map(() => 0));
     scheduleApply();
@@ -300,6 +372,7 @@ function initAudioTools(request, isRemoteSource) {
         showFeedback("");
       }
       const processing = state?.audioProcessing;
+      renderPresets(processing?.equalizerPresets ?? []);
       if (processing?.spectrum) drawAxes(processing.spectrum);
       renderEqualizer(processing?.equalizer);
       syncSampling();

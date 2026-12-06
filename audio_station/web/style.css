@@ -228,6 +228,9 @@ svg { width: 20px; height: 20px; display: block; flex: 0 0 auto; }
 #equalizer-status { margin-left: auto; color: var(--muted); font-size: .75rem; }
 #equalizer-controls { padding: 2px 0 14px; }
 #equalizer-controls fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.equalizer-presets { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 9px; margin-bottom: 12px; }
+.equalizer-presets label { flex: 1 1 12rem; min-width: 0; }
+.equalizer-presets select { width: 100%; text-overflow: ellipsis; }
 .equalizer-gain-label { margin-bottom: 5px; color: var(--muted); font-size: .73rem; }
 .equalizer-bands { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px; padding: 8px 2px; border-radius: 9px; background: var(--soft); }
 .equalizer-band { display: grid; justify-items: center; gap: 5px; color: var(--muted); font-size: .69rem; text-align: center; font-variant-numeric: tabular-nums; }

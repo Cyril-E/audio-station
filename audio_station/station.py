@@ -18,8 +18,9 @@ from urllib.parse import urlsplit
 
 from .alsa_mixer import MixerError, mixer_for_output
 from .airplay_output import AirplayOutput, AirplayOutputError, OUTPUT_NAME
-from .audio_processing import (BALANCE_LIMIT, EQ_FREQUENCIES, EQ_LIMIT, FLAT, FLOOR_DB, HIGH_HZ, LOW_HZ,
-                               SPECTRUM_OUTPUT, Spectrum, equalizer_gains, filter_config)
+from .audio_processing import (BALANCE_LIMIT, EQ_FREQUENCIES, EQ_LIMIT, EQ_PRESET_LIMIT, FLAT, FLOOR_DB,
+                               HIGH_HZ, LOW_HZ, SPECTRUM_OUTPUT, Spectrum, equalizer_gains, equalizer_preset,
+                               filter_config)
 from .bluetooth import BluetoothError, BluetoothReceiver
 from .bluetooth_relay import BluetoothRelay
 from .local_music import IMPORT_DIRECTORY, IMPORT_LABEL, LocalMusic, filename
@@ -168,6 +169,8 @@ class Station:
         self.hook_endpoint = self.runtime / "events.sock"
         self.mpd_binary = shutil.which(os.environ.get("AUDIO_STATION_MPD", "mpd"))
         self.equalizer_path = state / "equalizer.json"
+        self.equalizer_presets_path = state / "equalizer-presets.json"
+        self.equalizer_presets = self._read_equalizer_presets()
         self.equalizer = FLAT
         self.balance = 0
         try:
@@ -307,9 +310,41 @@ class Station:
                           "gains": FLAT if self.equalizer_error else self.equalizer,
                           "balance": 0 if self.equalizer_error else self.balance,
                           "error": self.equalizer_error},
+            "equalizerPresets": self.equalizer_presets or [],
             "spectrum": {"available": ready and self.spectrum.thread is not None,
                          "low": LOW_HZ, "high": HIGH_HZ, "floor": FLOOR_DB},
         }
+
+    def _read_equalizer_presets(self):
+        try:
+            stored = read_json(self.equalizer_presets_path).get("presets", [])
+            if not isinstance(stored, list) or len(stored) > EQ_PRESET_LIMIT:
+                raise ValueError("Liste invalide.")
+            presets = [equalizer_preset(item) for item in stored]
+            if len({item["name"].casefold() for item in presets}) != len(presets):
+                raise ValueError("Noms de préréglages en double.")
+            return presets
+        except (OSError, ValueError, AttributeError) as error:
+            LOG.warning("Impossible de lire les préréglages de l’égaliseur : %s", error)
+            return None
+
+    def save_equalizer_preset(self, data):
+        try:
+            preset = equalizer_preset(data)
+        except ValueError as error:
+            raise StationError(str(error)) from error
+        with self.lock:
+            presets = self.equalizer_presets
+            if presets is None:
+                raise StationError("Les préréglages enregistrés sont illisibles.", 503)
+            if any(item["name"].casefold() == preset["name"].casefold() for item in presets):
+                raise StationError("Un préréglage porte déjà ce nom.", 409)
+            if len(presets) >= EQ_PRESET_LIMIT:
+                raise StationError(f"La station peut conserver jusqu’à {EQ_PRESET_LIMIT} préréglages.", 409)
+            updated = [*presets, preset]
+            save_json(self.equalizer_presets_path, {"presets": updated})
+            self.equalizer_presets = updated
+            return updated
 
     def change_equalizer(self, data):
         try:

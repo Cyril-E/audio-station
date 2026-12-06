@@ -32,6 +32,9 @@ Le curseur horizontal **Volume du lecteur** reste accessible lorsque l’égalis
 Dans l’égaliseur, la **Balance stéréo** atténue le canal opposé à la direction choisie.
 **Centrer** rétablit automatiquement l’équilibre. La station mémorise les réglages.
 Les sources multicanales sont mixées en stéréo lorsque la balance est décalée.
+**Enregistrer ce réglage** mémorise les dix gains et la balance sous le nom choisi.
+Sélectionnez un préréglage dans la liste de l’égaliseur pour le retrouver
+et l’appliquer automatiquement. Les préréglages sont enregistrés sur la station.
 
 ## Installation sur le Pi
 

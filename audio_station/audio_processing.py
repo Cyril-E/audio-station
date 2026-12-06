@@ -10,12 +10,15 @@ import select
 import stat
 import threading
 import time
+from unicodedata import normalize
 
 
 EQ_FREQUENCIES = (32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
 FLAT = (0,) * len(EQ_FREQUENCIES)
 EQ_LIMIT = 12
 BALANCE_LIMIT = 100
+EQ_PRESET_LIMIT = 50
+EQ_PRESET_NAME_LIMIT = 60
 FILTER = "map_station_eq"
 
 SPECTRUM_OUTPUT = "MAP Station Spectrum"
@@ -35,6 +38,19 @@ def equalizer_gains(values):
             or any(type(value) is not int or abs(value) > EQ_LIMIT for value in values)):
         raise ValueError(f"Saisissez un gain entier de −{EQ_LIMIT} à +{EQ_LIMIT} dB pour chaque bande.")
     return tuple(values)
+
+
+def equalizer_preset(data):
+    if not isinstance(data, dict):
+        raise ValueError("Préréglage invalide.")
+    name = data.get("name")
+    name = normalize("NFC", name.strip()) if isinstance(name, str) else ""
+    if not name or len(name) > EQ_PRESET_NAME_LIMIT or not name.isprintable():
+        raise ValueError(f"Saisissez un nom de 1 à {EQ_PRESET_NAME_LIMIT} caractères.")
+    balance = data.get("balance")
+    if type(balance) is not int or abs(balance) > BALANCE_LIMIT:
+        raise ValueError(f"La balance doit être comprise entre −{BALANCE_LIMIT} et +{BALANCE_LIMIT}.")
+    return {"name": name, "gains": equalizer_gains(data.get("gains")), "balance": balance}
 
 
 def filter_config(gains, balance=0):
