@@ -226,8 +226,8 @@ svg { width: 20px; height: 20px; display: block; flex: 0 0 auto; }
 .equalizer-chevron { color: var(--muted); }
 .equalizer[open] .equalizer-chevron { transform: rotate(90deg); }
 #equalizer-status { margin-left: auto; color: var(--muted); font-size: .75rem; }
-#equalizer-form { padding: 2px 0 14px; }
-#equalizer-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+#equalizer-controls { padding: 2px 0 14px; }
+#equalizer-controls fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .equalizer-gain-label { margin-bottom: 5px; color: var(--muted); font-size: .73rem; }
 .equalizer-bands { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px; padding: 8px 2px; border-radius: 9px; background: var(--soft); }
 .equalizer-band { display: grid; justify-items: center; gap: 5px; color: var(--muted); font-size: .69rem; text-align: center; font-variant-numeric: tabular-nums; }
