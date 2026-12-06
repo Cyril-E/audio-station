@@ -270,11 +270,9 @@ function initAudioTools(request, isRemoteSource) {
     draw();
   }));
   equalizer.addEventListener("input", (event) => {
-    cancelApply();
     if (event.target === balance) updateBalance();
     else updateGain(event.target);
-    if (!applying) showFeedback("");
-    renderControls();
+    scheduleApply();
   });
   equalizer.addEventListener("change", scheduleApply);
   reset.addEventListener("click", () => {
