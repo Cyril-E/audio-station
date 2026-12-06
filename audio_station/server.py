@@ -531,6 +531,11 @@ class Request(BaseHTTPRequestHandler):
                 raise StationError("L’égaliseur est disponible avec le lecteur de la station.", 409)
             self._json(station.change_equalizer(data))
             return
+        elif self.path == "/api/player/equalizer/presets":
+            if self.server.demo:
+                raise StationError("Les préréglages sont disponibles avec le lecteur de la station.", 409)
+            self._json({"presets": station.save_equalizer_preset(data)})
+            return
         elif self.path == "/api/outputs/mixer":
             if self.server.demo:
                 raise StationError("Le mixeur matériel nécessite une sortie ALSA.", 409)

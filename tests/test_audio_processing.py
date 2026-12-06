@@ -2,12 +2,14 @@ from array import array
 import bisect
 from contextlib import nullcontext
 import math
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
 from audio_station.audio_processing import (EQ_FREQUENCIES, FFT_SIZE, FLAT, FLOOR_DB, SAMPLE_RATE,
                                             FrequencyAnalysis, equalizer_gains, filter_config)
-from audio_station.station import Station
+from audio_station.station import Station, StationError, save_json
 
 
 class AudioProcessingTests(unittest.TestCase):
@@ -70,3 +72,50 @@ class EqualizerStartupTests(unittest.TestCase):
         station._start_mpd.assert_called_once_with(station.equalizer, station.balance)
         station._stop_mpd.assert_not_called()
         self.assertEqual(station.equalizer_error, "")
+
+
+class EqualizerPresetTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.state, self.runtime, self.music = (root / name for name in ("state", "runtime", "music"))
+        for path in (self.state, self.runtime, self.music):
+            path.mkdir()
+        self.initial_gains = (4,) + FLAT[1:]
+        save_json(self.state / "equalizer.json", {"gains": self.initial_gains, "balance": -15})
+
+    def station(self):
+        station = Station(state=self.state, runtime=self.runtime, music=self.music, name="Test",
+                          device="default", backend="null")
+        self.addCleanup(lambda: None if station.closed else station.close())
+        return station
+
+    def test_saves_multiple_presets_and_keeps_the_current_correction(self):
+        first = {"name": "Musique", "gains": self.initial_gains, "balance": 20}
+        second = {"name": "Parole", "gains": FLAT, "balance": -9}
+        station = self.station()
+        self.assertEqual(station._audio_processing()["equalizerPresets"], [])
+        station.save_equalizer_preset(first)
+        self.assertEqual(station.save_equalizer_preset(second), [first, second])
+        station.close()
+
+        restarted = self.station()
+        self.assertEqual(restarted._audio_processing()["equalizerPresets"], [first, second])
+        self.assertEqual((restarted.equalizer, restarted.balance), (self.initial_gains, -15))
+
+    def test_invalid_or_duplicate_preset_does_not_replace_a_saved_preset(self):
+        station = self.station()
+        preset = {"name": "Écoute", "gains": FLAT, "balance": 0}
+        station.save_equalizer_preset(preset)
+        for changes, status in (
+            ({"name": "  e\u0301coute "}, 409),
+            ({"name": "  "}, 400),
+            ({"name": "test", "gains": [0]}, 400),
+            ({"name": "test", "balance": True}, 400),
+        ):
+            with self.subTest(changes=changes):
+                with self.assertRaises(StationError) as error:
+                    station.save_equalizer_preset({**preset, **changes})
+                self.assertEqual(error.exception.status, status)
+        self.assertEqual(station._read_equalizer_presets(), [preset])
