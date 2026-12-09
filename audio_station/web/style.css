@@ -521,6 +521,42 @@ dialog::backdrop { background: rgb(14 41 31 / 47%); }
 .toast { position: fixed; z-index: 5; bottom: 22px; right: 24px; max-width: min(410px, calc(100% - 40px)); padding: 12px 15px; border-radius: 10px; background: var(--deep); color: white; box-shadow: 0 6px 26px #142c2340; font-size: .9rem; }
 .toast.error { background: #823a31; }
 
+.multi-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 17px; }
+.multi-toolbar .settings-hint { margin: 0; }
+#multi-station-add { margin-left: auto; }
+.multi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr)); gap: 15px; }
+.multi-card { display: grid; grid-template-rows: auto minmax(88px, 1fr) auto auto auto; gap: 15px; padding: 18px; }
+.multi-card-header { display: grid; grid-template-columns: 39px minmax(0, 1fr) auto; align-items: center; gap: 9px; }
+.multi-card-header .room-icon { width: 39px; height: 39px; background: var(--mint); color: var(--accent-text); }
+.multi-card-header h2, .multi-track h3 { margin: 0; overflow-wrap: anywhere; line-height: 1.18; letter-spacing: -.025em; }
+.multi-card-header h2 { font-size: 1.12rem; }
+.multi-role { color: var(--muted); font-size: .73rem; margin-top: 3px; }
+.multi-status { max-width: 8rem; padding: 4px 8px; border-radius: 6px; background: var(--soft); color: var(--muted); font-weight: 720; font-size: .73rem; text-align: center; }
+.multi-status[data-state="playing"] { background: var(--mint); color: var(--accent-text); }
+.multi-status:is([data-state="offline"], [data-state="pairing"], [data-state="unavailable"]) { color: var(--danger); }
+.multi-track { display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 12px; border-radius: 11px; background: var(--soft); }
+.multi-track h3 { font-size: 1rem; }
+.multi-track p { color: var(--muted); font-size: .81rem; overflow-wrap: anywhere; }
+.multi-track .multi-source { font-weight: 700; color: var(--accent-text); }
+.multi-transport { display: flex; align-items: center; justify-content: center; gap: 9px; }
+.multi-transport .icon-button { min-width: 44px; height: 44px; border: 1px solid var(--line); }
+.multi-transport .multi-play { background: var(--green); color: var(--primary-ink, white); }
+.multi-transport .multi-play:hover:not(:disabled) { background: var(--green-hover); color: var(--primary-ink, white); }
+.multi-volume-label { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .81rem; font-weight: 700; }
+.multi-volume .range { height: 28px; }
+.multi-card .multi-error { margin: 0; overflow-wrap: anywhere; }
+.multi-card-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; align-self: end; border-top: 1px solid var(--line); padding-top: 12px; }
+.multi-card-footer .text-button { min-height: 32px; }
+.multi-dialog-actions #multi-station-remove { margin-right: auto; }
+.multi-discovery { margin: 12px 0 15px; padding: 11px; background: var(--soft); border-radius: 10px; }
+.multi-discovery-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.multi-discovery-header h3 { font-size: .88rem; }
+.multi-discovery ul { display: flex; flex-wrap: wrap; gap: 7px; padding: 0; margin: 0; list-style: none; }
+.multi-discovery ul:not(:empty) { margin-top: 8px; }
+.multi-discovery .button { min-height: 36px; }
+#multi-station-dialog .multi-discovery p, #multi-token-help { margin: 6px 0 0; font-size: .82rem; }
+#multi-station-dialog .fields .text-button { justify-self: start; }
+
 @media (max-width: 1130px) {
   :root { --sidebar-width: 191px; }
   .sidebar { padding-inline: 13px; }
@@ -544,7 +580,8 @@ dialog::backdrop { background: rgb(14 41 31 / 47%); }
   .brand { margin: 0 5px 11px; }
   .brand-icon { width: 31px; height: 31px; border-radius: 9px; }
   .brand-icon svg { width: 19px; height: 19px; }
-  .navigation { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; }
+  .navigation { display: grid; grid-template-columns: repeat(var(--nav-columns, 6), minmax(0, 1fr)); gap: 3px; }
+  :root.multi-station-enabled .navigation { --nav-columns: 7; }
   .navigation a, .navigation a:last-child { flex-direction: column; justify-content: center; gap: 3px; min-height: 44px; margin: 0; padding: 3px; font-size: .68rem; text-align: center; line-height: 1.12; }
   .navigation svg { width: 14px; height: 14px; }
   .label-wide { display: none; }

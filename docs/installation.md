@@ -192,6 +192,19 @@ Dans **Réglages → Sauvegarde des réglages**, téléchargez le fichier JSON o
 
 Dans **Réglages → Stations sur le réseau**, lancez la détection des autres instances de MAP Station. Les stations doivent partager un réseau où les annonces mDNS sont transmises.
 
+## Piloter plusieurs MAP Stations
+
+Sur la station qui servira de maître, ouvrez **Réglages → Interface multi-stations → Activer**.
+L’onglet **Stations** affiche la lecture et le volume par pièce, avec les commandes de lecture et un lien vers chaque interface.
+Chaque station garde son lecteur et sa file d’attente. Pour une diffusion AirPlay, Bluetooth ou YouTube Cast, les commandes restent sur l’appareil qui diffuse.
+
+1. Dans l’onglet **Stations**, choisissez **Ajouter une station**. Sélectionnez une station détectée ou saisissez son adresse locale, par exemple `http://chambre.local:8080`.
+2. Sur cette station, ouvrez **Réglages → API de lecture** et créez un jeton dédié à la station maître.
+3. Copiez le jeton et cliquez sur **Associer**. La station maître vérifie l’accès avant de l’enregistrer et les autres navigateurs qui se connectent au maître retrouvent la même liste.
+
+Le jeton est conservé sur le maître. Vous pouvez le remplacer avec **Modifier** sur la carte de la pièce et le révoquer dans les réglages de la station associée.
+Le maître et les autres stations doivent pouvoir se joindre sur le réseau privé.
+
 ## Partager les réglages entre stations
 
 Les deux stations doivent utiliser la version 1.4.0 ou une version ultérieure.

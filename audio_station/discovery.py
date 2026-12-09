@@ -93,7 +93,7 @@ class StationDiscovery:
             fields = line.split(";", 9)
             if len(fields) != 10 or fields[0] != "=" or fields[4] != SERVICE or fields[2] != "IPv4":
                 continue
-            _, _, _, service, _, domain, _, address, port, records = fields
+            _, _, _, service, _, domain, host, address, port, records = fields
             txt = dict(item.split("=", 1) for item in re.findall(r'"((?:\\.|[^"\\])*)"', records) if "=" in item)
             identifier = txt.get("id")
             if (domain != "local" or not identifier or identifier == self.id
@@ -106,6 +106,7 @@ class StationDiscovery:
             stations[identifier] = {
                 "id": identifier, "name": "".join(ch for ch in room if ch.isprintable())[:80] or APP_NAME,
                 "address": address, "port": int(port), "version": version[:30] if version.isprintable() else "",
+                "hostname": host.lower() if re.fullmatch(r"[a-z0-9-]+\.local", host, re.I) else "",
                 "sharing": txt.get("sharing") == "1",
             }
         return sorted(stations.values(), key=lambda station: station["name"].casefold())[:64]

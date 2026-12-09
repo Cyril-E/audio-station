@@ -176,11 +176,16 @@ class DemoStation:
     def player_action(self, data):
         action, value = data.get("action"), data.get("value")
         with self.lock:
-            if self.bluetooth_active and action in ("toggle", "next", "previous", "seek", "play-id", "play-track"):
+            if self.bluetooth_active and action in ("toggle", "pause", "resume", "next", "previous",
+                                                       "seek", "play-id", "play-track"):
                 raise StationError("Quittez le mode Bluetooth pour reprendre le lecteur.", 409)
-            if action == "toggle" and self.queue:
+            if action == "toggle":
+                action = "pause" if self.playback == "playing" else "resume"
+            if action == "pause" and self.playback == "playing":
+                self.position, self.playback = self._elapsed(), "paused"
+            elif action == "resume" and self.queue:
                 self.position, self.clock = self._elapsed(), time.monotonic()
-                self.playback = "paused" if self.playback == "playing" else "playing"
+                self.playback = "playing"
             elif action == "stop":
                 self.playback, self.position = "idle", 0
             elif action in ("next", "previous"):

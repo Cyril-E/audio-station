@@ -25,6 +25,7 @@ from .mcp import Mcp, dlna_entry
 from .local_music import LocalMusicError
 from .matter_casting import MatterCasting
 from .mpd import MpdError
+from .multi_station import MULTI_PLAYER_PATH, MULTI_STATION_PATH, MultiStation
 from .nas import NetworkLibraryError, redact_storage_message
 from .player_api import PLAYER_API_PATH, PlayerApi
 from .sharing import MAX_OFFER_SIZE, OFFER_PATH, SettingsSharing
@@ -73,6 +74,7 @@ class Server(ThreadingHTTPServer):
                         if not self.demo and find_spec("cryptography") else None)
         self.mcp = Mcp(station, self.dlna, self.state_dir, self.version)
         self.player_api = PlayerApi(station, self.state_dir, self.version)
+        self.multi_station = MultiStation(self.player_api, self.state_dir, demo=self.demo)
         self.podcast_library = (podcasts.PodcastLibrary(None, read_json, save_json) if self.demo
                                 else station.podcast_library)
         self.radios = radios.Radios(self.state_dir)
@@ -125,11 +127,15 @@ class Request(BaseHTTPRequestHandler):
     def _auth_status(self, token=None):
         auth = self.server.auth
         if auth is None:
-            return {"authenticated": True, "passwordChangeRequired": False, "setupRequired": False,
-                    "remember": False, "demo": True, "username": USERNAME}
-        if token is None:
-            token = session_token(self.headers.get("Cookie", ""))
-        return auth.status(token)
+            status = {"authenticated": True, "passwordChangeRequired": False, "setupRequired": False,
+                      "remember": False, "demo": True, "username": USERNAME}
+        else:
+            if token is None:
+                token = session_token(self.headers.get("Cookie", ""))
+            status = auth.status(token)
+        if status["authenticated"]:
+            status["multiStation"] = self.server.multi_station.enabled
+        return status
 
     def _state(self):
         return {**self.server.station.snapshot(), "version": self.server.version,
@@ -292,6 +298,10 @@ class Request(BaseHTTPRequestHandler):
                                     local_upload=not self.server.demo and station.local_music.available()))
         elif parsed.path == "/api/stations":
             self._json(self.server.discovery.scan())
+        elif parsed.path == MULTI_STATION_PATH:
+            self._json(self.server.multi_station.list())
+        elif match := MULTI_PLAYER_PATH.fullmatch(parsed.path):
+            self._json(self.server.multi_station.status(match[1]))
         elif parsed.path == "/api/settings/share":
             sharing = self.server.sharing
             self._json({"available": sharing is not None, **(sharing.status() if sharing else {"status": "idle"})})
@@ -467,6 +477,12 @@ class Request(BaseHTTPRequestHandler):
             self._auth_action(self.path, data)
             return
         station = self.server.station
+        if self.path == MULTI_STATION_PATH:
+            self._json(self.server.multi_station.configure(data))
+            return
+        if match := MULTI_PLAYER_PATH.fullmatch(self.path):
+            self._json(self.server.multi_station.command(match[1], data))
+            return
         if self.path == "/api/player":
             station.player_action(data)
         elif self.path == "/api/library/imports":

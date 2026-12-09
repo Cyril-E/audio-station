@@ -20,6 +20,7 @@ const icons = {
   chevron: '<path d="m9 5 7 7-7 7"/>',
   play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke-width="1.4"/>',
   pause: '<path d="M9 5v14m6-14v14" stroke-width="3.4"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/>',
   previous: '<path d="M6 6v12m13-12L9 12l10 6z" fill="currentColor"/>',
   next: '<path d="M18 6v12M5 6l10 6-10 6z" fill="currentColor"/>',
   shuffle: '<path d="M3 6h3c4 0 5 12 11 12h4m-4-4 4 4-4 4M3 18h3c1.5 0 2.2-1.5 3-3m5-6c1-2 2-3 4-3h3m-4-4 4 4-4 4"/>',
@@ -100,6 +101,7 @@ const providers = {
 };
 const pages = {
   overview: ["À l’écoute", "Pilotez la musique de votre pièce."],
+  "multi-stations": ["Toutes les stations", "Consultez et pilotez la lecture de chaque pièce."],
   library: ["Bibliothèques", "Parcourez vos dossiers et serveurs audio."],
   podcasts: ["Podcasts", "Trouvez une émission et écoutez-la sur la station."],
   radios: ["Radios", "Écoutez des stations en direct sur le Raspberry Pi."],
@@ -245,6 +247,7 @@ function applySession(result) {
   const previousUsername = session?.username;
   session = result;
   const open = canUseStation();
+  multiStation.setAccess(open && result.multiStation);
   $("#auth-screen").hidden = open;
   $$("[data-session-only]").forEach((node) => { node.hidden = !open; });
   $("#account-settings").hidden = Boolean(result.demo);
@@ -2190,12 +2193,14 @@ function navigate() {
   const hash = location.hash.slice(1) || "overview";
   if (hash === "main") return;
   const updatesLink = hash === "updates";
-  const page = updatesLink ? "settings" : Object.hasOwn(pages, hash) ? hash : "overview";
+  const available = Object.hasOwn(pages, hash) && (hash !== "multi-stations" || multiStation.enabled());
+  const page = updatesLink ? "settings" : available ? hash : "overview";
   if (activePage === page) {
     if (updatesLink) $("#update-heading").focus();
     return;
   }
   activePage = page;
+  multiStation.setActive(page === "multi-stations");
   audioTools.render(state, page === "overview");
   $$("[data-page]").forEach((node) => { node.hidden = node.id !== page; });
   $$("[data-route]").forEach((node) => {
@@ -2591,6 +2596,7 @@ window.addEventListener("storage", (event) => {
     renderAppearance();
   }
 });
+const multiStation = setupMultiStation({ api, icon });
 window.addEventListener("hashchange", () => { if (canUseStation()) navigate(); });
 $$("[data-icon]").forEach((node) => { if (icons[node.dataset.icon]) node.innerHTML = icon(node.dataset.icon); });
 renderAppearance();
