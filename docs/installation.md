@@ -211,7 +211,7 @@ Le maître et les autres stations doivent pouvoir se joindre sur le réseau priv
 2. Dans **Stations → Lecture synchronisée**, cochez au moins deux pièces disponibles, puis choisissez **Lire en groupe**. La file d’attente de la station maître alimente toutes les pièces cochées.
 3. Réglez le **Volume par pièce**, ou suspendez la lecture de tout le groupe avec **Mettre en pause**. **Arrêter le groupe** rend les commandes individuelles aux pièces.
 
-La lecture synchronisée nécessite MAP Station 1.15.0 ou une version ultérieure sur le maître et dans chaque pièce sélectionnée. Lisez le groupe depuis la bibliothèque, les radios ou les podcasts du maître.
+La lecture synchronisée nécessite MAP Station 1.15.1 ou une version ultérieure sur le maître et dans chaque pièce sélectionnée. Lisez le groupe depuis la bibliothèque, les radios ou les podcasts du maître.
 
 ## Partager les réglages entre stations
 

@@ -243,7 +243,7 @@ install_snapcast() (
     local package dependency
     local candidates=() dependencies=()
     local work="$build_dir/snapcast"
-    mkdir -p -- "$work/programs" "$work/notices" || return 1
+    install -d -m 0755 "$work/programs" "$work/notices" || return 1
     cd -- "$work" || return 1
     apt-get download snapserver snapclient || return 1
     for package in snapserver snapclient; do
@@ -275,6 +275,7 @@ if ! install_snapcast; then
         install -d -m 0755 "$staged/libexec" "$staged/licenses"
         cp -a -- "$install_dir/libexec/snapcast" "$staged/libexec/"
         cp -a -- "$install_dir/licenses/snapcast" "$staged/licenses/"
+        chmod 0755 "$staged/libexec/snapcast" "$staged/licenses/snapcast"
         printf '%s\n' 'Mise à jour de Snapcast indisponible. Le moteur installé est conservé.' >&2
     else
         printf '%s\n' 'Snapcast est indisponible. La lecture par station reste accessible.' >&2
