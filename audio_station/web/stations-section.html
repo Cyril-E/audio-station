@@ -1,0 +1,49 @@
+    <section id="multi-stations" data-page hidden aria-labelledby="page-title">
+      <div class="multi-toolbar">
+        <p id="multi-station-feedback" class="settings-hint" role="status" hidden></p>
+        <button id="multi-station-retry" class="button secondary" type="button" hidden>Réessayer</button>
+        <button id="multi-station-add" class="button secondary" type="button" aria-haspopup="dialog">
+          <span data-icon="plus"></span>Ajouter une station
+        </button>
+      </div>
+      <section class="panel multi-group" aria-labelledby="multi-group-title">
+        <div class="multi-group-header">
+          <div>
+            <h2 id="multi-group-title">Lecture synchronisée</h2>
+            <p id="multi-group-status" class="settings-hint" role="status">Vérification de la disponibilité…</p>
+          </div>
+          <div id="multi-group-transport" class="multi-group-actions" hidden>
+            <button type="button" class="button primary" id="multi-group-toggle">
+              <span data-icon="pause"></span><span>Mettre en pause</span>
+            </button>
+            <button type="button" class="button secondary" id="multi-group-stop">
+              <span data-icon="stop"></span>Arrêter le groupe
+            </button>
+          </div>
+        </div>
+        <div id="multi-group-body" hidden>
+          <div class="multi-group-source">
+            <div>
+              <p id="multi-group-source-name"></p>
+              <strong id="multi-group-track"></strong>
+              <p id="multi-group-artist" hidden></p>
+            </div>
+            <div id="multi-group-source-links" class="multi-group-actions" role="group" aria-label="Choisir la musique de la station maître">
+              <a class="text-button" href="#library">Bibliothèque</a>
+              <a class="text-button" href="#radios">Radios</a>
+              <a class="text-button" href="#podcasts">Podcasts</a>
+            </div>
+          </div>
+          <h3 id="multi-group-room-title">Pièces à synchroniser</h3>
+          <ul id="multi-group-rooms" class="multi-group-rooms" aria-labelledby="multi-group-room-title"></ul>
+          <div id="multi-group-setup-actions" class="multi-group-actions">
+            <button type="button" class="button primary" id="multi-group-start" disabled>
+              <span data-icon="play"></span><span>Lire en groupe</span>
+            </button>
+            <p id="multi-group-hint" class="settings-hint"></p>
+          </div>
+        </div>
+        <p id="multi-group-error" class="inline-error multi-error" role="status" hidden></p>
+      </section>
+      <div id="multi-station-grid" class="multi-grid"></div>
+    </section>

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr" data-palette="maison">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stations · MAP Station</title>
+  <link rel="icon" href="./favicon.png" type="image/png" sizes="32x32">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./icons.js" defer></script>
+  <script src="./multi-station.js" defer></script>
+  <script src="./embed-stations.js" defer></script>
+</head>
+<body class="station-embed">
+  <div class="station-embed-shell" data-stations-embed-content>
+    <section class="auth-screen" id="embed-auth" aria-labelledby="embed-auth-title">
+      <div class="panel auth-panel">
+        <h1 id="embed-auth-title">Connexion à MAP Station</h1>
+        <p id="embed-auth-status" role="status">Connexion à la station…</p>
+        <form class="fields" id="embed-login" hidden>
+          <label><span class="stack-label">Identifiant</span><input name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
+          <label><span class="stack-label">Mot de passe</span><input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+          <label class="embed-remember"><input name="remember" type="checkbox"> Rester connecté sur cet écran</label>
+          <button class="button primary" type="submit">Se connecter</button>
+        </form>
+        <p class="inline-error" id="embed-auth-error" role="alert" hidden></p>
+        <button class="button secondary" id="embed-auth-retry" type="button" hidden>Réessayer</button>
+        <a class="text-button" id="embed-setup" href="./open" target="_blank" rel="noopener" hidden>Configurer le compte dans MAP Station<span data-icon="arrow"></span></a>
+      </div>
+    </section>
+
+    <main id="embed-player" hidden>
+      <header class="embed-heading">
+        <h1 id="page-title">Toutes les stations</h1>
+        <button class="text-button" id="embed-logout" type="button">Se déconnecter</button>
+      </header>
+      <p class="inline-error" id="embed-player-error" role="alert" hidden></p>
+      <div class="panel embed-notice" id="embed-master-disabled" hidden>
+        <p>Activez le mode maître dans les réglages de MAP Station pour afficher les pièces ici.</p>
+        <a href="./open#settings" class="text-button" target="_blank" rel="noopener">Ouvrir les réglages de MAP Station<span data-icon="arrow"></span></a>
+      </div>
+      <!-- stations-section -->
+    </main>
+  </div>
+
+  <!-- stations-components -->
+</body>
+</html>

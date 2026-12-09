@@ -1,6 +1,6 @@
 @font-face {
   font-family: "DM Sans";
-  src: url("/assets/dm-sans.woff2") format("woff2");
+  src: url("assets/dm-sans.woff2") format("woff2");
   font-weight: 400 800;
   font-display: swap;
 }
@@ -649,3 +649,18 @@ dialog::backdrop { background: rgb(14 41 31 / 47%); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* The Dashboard can size this view to its contents without viewport feedback. */
+body.station-embed { min-width: 0; min-height: 0; }
+.station-embed-shell { padding: clamp(10px, 2vw, 24px); }
+.station-embed .auth-screen { min-height: 0; padding: 0; }
+.station-embed .auth-panel > a { margin-top: 15px; }
+.station-embed .auth-panel .embed-remember {
+  display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .86rem;
+}
+.embed-remember input { width: 18px; height: 18px; margin: 0; accent-color: var(--green); }
+.embed-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.embed-heading h1 { font-size: clamp(1.35rem, 3vw, 1.8rem); line-height: 1.15; letter-spacing: -.035em; }
+.embed-heading .text-button { min-height: 36px; }
+.embed-notice { padding: 16px; }
+.embed-notice > a { margin-top: 9px; }

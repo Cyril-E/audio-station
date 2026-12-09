@@ -213,6 +213,31 @@ Le maître et les autres stations doivent pouvoir se joindre sur le réseau priv
 
 La lecture synchronisée nécessite MAP Station 1.15.1 ou une version ultérieure sur le maître et dans chaque pièce sélectionnée. Lisez le groupe depuis la bibliothèque, les radios ou les podcasts du maître.
 
+### Intégrer la vue Stations dans un tableau de bord
+
+La vue **Stations** sans menu est accessible sous `/embed/stations/` sur le maître. Elle s’intègre dans une iframe de même origine via le serveur web du tableau de bord. Au premier accès sur ce tableau de bord, connectez-vous avec le compte MAP Station.
+
+Exemple pour Nginx. Remplacez `map-station.local` par l’adresse du maître.
+
+```nginx
+location = /map-station {
+    return 308 /map-station/;
+}
+
+location = /map-station/open {
+    return 302 http://map-station.local:8080/;
+}
+
+location ^~ /map-station/ {
+    proxy_pass http://map-station.local:8080/embed/stations/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_cookie_path /embed/stations/ /map-station/;
+}
+```
+
+Utilisez `<iframe src="/map-station/" title="MAP Station"></iframe>`. Le proxy conserve le contrôle d’origine des commandes et limite le cookie de la vue à son sous-chemin. Le lien vers le lecteur complet utilise la route `/map-station/open`.
+
 ## Partager les réglages entre stations
 
 Les deux stations doivent utiliser la version 1.4.0 ou une version ultérieure.

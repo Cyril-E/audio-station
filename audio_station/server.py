@@ -17,7 +17,7 @@ import threading
 from urllib.parse import parse_qs, urlsplit
 
 from . import APP_NAME, backups, podcasts, radios
-from .auth import Authentication, AuthError, USERNAME, session_cookie, session_token
+from .auth import Authentication, AuthError, COOKIE_NAME, USERNAME, session_cookie, session_token
 from .demo import DemoStation
 from .discovery import StationDiscovery, local_address
 from .dlna import DlnaError, DlnaLibraries, open_media
@@ -40,6 +40,18 @@ WEB = Path(__file__).with_name("web").resolve()
 STREAM_ID = re.compile(r"/stream/([a-f0-9]{32})")
 RANGE = re.compile(r"bytes=(?:\d+-\d*|-\d+)")
 MAX_BODY = 12 * 1024
+EMBED_PATH = "/embed/stations/"
+EMBED_COOKIE = "audio_station_embed_session"
+EMBED_TEMPLATE = "embed-stations.html"
+EMBED_ASSETS = {
+    "style.css", "icons.js", "multi-station.js", "embed-stations.js", "favicon.png",
+    "assets/dm-sans.woff2",
+}
+STATION_FRAGMENTS = ("stations-section", "stations-components")
+EMBED_READ = {"/api/auth/session", "/api/stations", MULTI_STATION_PATH, GROUP_PATH}
+EMBED_WRITE = {
+    "/api/auth/login", "/api/auth/logout", "/api/auth/remember", MULTI_STATION_PATH, GROUP_PATH,
+}
 
 
 class HookHandler(socketserver.StreamRequestHandler):
@@ -103,14 +115,15 @@ class Request(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def _headers(self, status, content_type, length=None, extra=None):
+    def _headers(self, status, content_type, length=None, extra=None, *, frameable=False):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         if length is not None:
             self.send_header("Content-Length", str(length))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; "
+        ancestor = "'self'" if frameable else "'none'"
+        self.send_header("Content-Security-Policy", f"default-src 'self'; frame-ancestors {ancestor}; "
                          "object-src 'none'; base-uri 'none'; form-action 'self'; "
                          "style-src 'self' 'unsafe-inline'")
         self.send_header("Cache-Control", "no-cache" if content_type.startswith(("text/html", "text/css",
@@ -119,14 +132,17 @@ class Request(BaseHTTPRequestHandler):
             self.send_header(key, value)
         self.end_headers()
 
-    def _send(self, status, value, content_type="application/json; charset=utf-8", extra=None):
-        self._headers(status, content_type, len(value), extra)
+    def _send(self, status, value, content_type="application/json; charset=utf-8", extra=None, *, frameable=False):
+        self._headers(status, content_type, len(value), extra, frameable=frameable)
         if self.command != "HEAD":
             self.wfile.write(value)
 
     def _json(self, value, status=200, extra=None):
         encoded = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
         self._send(status, encoded, extra=extra)
+
+    def _token(self):
+        return session_token(self.headers.get("Cookie", ""), name=EMBED_COOKIE if self.embedded_api else COOKIE_NAME)
 
     def _auth_status(self, token=None):
         auth = self.server.auth
@@ -135,7 +151,7 @@ class Request(BaseHTTPRequestHandler):
                       "remember": False, "demo": True, "username": USERNAME}
         else:
             if token is None:
-                token = session_token(self.headers.get("Cookie", ""))
+                token = self._token()
             status = auth.status(token)
         if status["authenticated"]:
             status["multiStation"] = self.server.multi_station.enabled
@@ -155,7 +171,7 @@ class Request(BaseHTTPRequestHandler):
         auth = self.server.auth
         if auth is None:
             raise AuthError("Le compte n’est pas utilisé dans l’aperçu local.", 403, "auth_disabled")
-        token = session_token(self.headers.get("Cookie", ""))
+        token = self._token()
         peer = self.client_address[0]
         if path == "/api/auth/setup":
             if not local_address(peer):
@@ -175,7 +191,9 @@ class Request(BaseHTTPRequestHandler):
             token = ""
         secure = urlsplit(self.headers.get("Origin", "")).scheme == "https"
         status = self._auth_status(token)
-        self._json(status, extra={"Set-Cookie": session_cookie(token, secure=secure, remember=status["remember"])})
+        scope = {"name": EMBED_COOKIE, "path": EMBED_PATH} if self.embedded_api else {}
+        cookie = session_cookie(token, secure=secure, remember=status["remember"], **scope)
+        self._json(status, extra={"Set-Cookie": cookie})
 
     def _stream(self, key):
         if self.client_address[0] != "127.0.0.1" or not isinstance(self.server.station, Station):
@@ -225,20 +243,60 @@ class Request(BaseHTTPRequestHandler):
                     while block := audio.read1(64 * 1024):
                         self.wfile.write(block)
 
-    def _static(self, path):
+    def _static(self, path, *, frameable=False):
         name = "/index.html" if path == "/" else path
         file = (WEB / name.lstrip("/")).resolve()
-        if not file.is_relative_to(WEB) or not file.is_file():
+        if (not file.is_relative_to(WEB) or not file.is_file()
+                or (file.name == EMBED_TEMPLATE and not frameable)):
             self._json({"error": "Page introuvable."}, 404)
             return
         mime = mimetypes.guess_type(str(file))[0] or "application/octet-stream"
         if mime.startswith("text/"):
             mime += "; charset=utf-8"
         content = file.read_bytes()
+        if file == WEB / "index.html" or frameable:
+            for fragment in STATION_FRAGMENTS:
+                marker = f"<!-- {fragment} -->".encode()
+                content = content.replace(marker, (WEB / f"{fragment}.html").read_bytes(), 1)
         if file == WEB / "index.html":
             name = escape(self.server.station.preferences["name"])
             content = content.replace(b"<title>MAP Station</title>", f"<title>{name}</title>".encode("utf-8"), 1)
-        self._send(200, content, mime)
+        self._send(200, content, mime, frameable=frameable)
+
+    def _embed(self, path, *, post):
+        suffix = path.removeprefix(EMBED_PATH)
+        if not post:
+            if path == EMBED_PATH.rstrip("/"):
+                self._send(308, b"", extra={"Location": EMBED_PATH})
+                return
+            if suffix == "":
+                self._static(f"/{EMBED_TEMPLATE}", frameable=True)
+                return
+            if suffix == "open":
+                self._send(302, b"", extra={"Location": "/"})
+                return
+            if suffix in EMBED_ASSETS:
+                self._static(f"/{suffix}")
+                return
+
+        endpoint = f"/{suffix}"
+        if endpoint not in (EMBED_WRITE if post else EMBED_READ) and not MULTI_PLAYER_PATH.fullmatch(endpoint):
+            raise StationError("Adresse inconnue dans la vue intégrée.", 404)
+        self.embedded_api = True
+        if post:
+            self._post(endpoint)
+        else:
+            self._get(endpoint)
+
+    def _dispatch(self, *, post=False):
+        self.embedded_api = False
+        path = urlsplit(self.path).path
+        if path == EMBED_PATH.rstrip("/") or path.startswith(EMBED_PATH):
+            self._embed(path, post=post)
+        elif post:
+            self._post(self.path)
+        else:
+            self._get(self.path)
 
     def _upload_music(self, parsed):
         self.close_connection = True
@@ -255,8 +313,8 @@ class Request(BaseHTTPRequestHandler):
         name = self.server.station.local_music.receive(self.rfile, names[0], int(lengths[0]))
         self._json({"name": name}, 201)
 
-    def _get(self):
-        parsed = urlsplit(self.path)
+    def _get(self, path):
+        parsed = urlsplit(path)
         station = self.server.station
         if match := STREAM_ID.fullmatch(parsed.path):
             self._stream(match[1])
@@ -446,14 +504,14 @@ class Request(BaseHTTPRequestHandler):
             raise StationError("Transfert invalide.")
         self._json(sharing.offer(data))
 
-    def _post(self):
-        if self.path == "/mcp":
+    def _post(self, path):
+        if path == "/mcp":
             self._mcp()
             return
-        if self.path == OFFER_PATH:
+        if path == OFFER_PATH:
             self._settings_offer()
             return
-        parsed = urlsplit(self.path)
+        parsed = urlsplit(path)
         if parsed.path == PLAYER_API_PATH or parsed.path.startswith(f"{PLAYER_API_PATH}/"):
             self._player_api(parsed)
             return
@@ -464,7 +522,7 @@ class Request(BaseHTTPRequestHandler):
                 or origin and origin.lower() not in (f"http://{host}", f"https://{host}")):
             self._json({"error": "Cette commande doit provenir de l’interface MAP Station."}, 403)
             return
-        auth_action = self.path in ("/api/auth/setup", "/api/auth/login", "/api/auth/account",
+        auth_action = path in ("/api/auth/setup", "/api/auth/login", "/api/auth/account",
                                     "/api/auth/password", "/api/auth/remember", "/api/auth/logout")
         if not auth_action:
             self._authorize()
@@ -475,7 +533,7 @@ class Request(BaseHTTPRequestHandler):
             self._json({"error": "Envoyez une commande JSON."}, 415)
             return
         length = int(self.headers.get("Content-Length", 0))
-        maximum = backups.MAX_BACKUP_SIZE if self.path == "/api/settings/restore" else MAX_BODY
+        maximum = backups.MAX_BACKUP_SIZE if path == "/api/settings/restore" else MAX_BODY
         if not 0 < length <= maximum:
             self._json({"error": "Commande vide ou trop volumineuse."}, 413)
             return
@@ -483,37 +541,39 @@ class Request(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             raise StationError("Commande invalide.")
         if auth_action:
-            self._auth_action(self.path, data)
+            self._auth_action(path, data)
             return
         station = self.server.station
-        if self.path == GROUP_PATH:
+        if path == GROUP_PATH:
             self._json(self.server.sync_group.action(data))
             return
-        if self.path == MULTI_STATION_PATH:
+        if path == MULTI_STATION_PATH:
+            if self.embedded_api and data.get("action") not in ("save", "remove"):
+                raise StationError("Ce réglage se fait depuis l’interface complète.", 403)
             self._json(self.server.sync_group.configure_registry(data))
             return
-        if match := MULTI_PLAYER_PATH.fullmatch(self.path):
+        if match := MULTI_PLAYER_PATH.fullmatch(path):
             self._json(self.server.multi_station.command(match[1], data))
             return
-        if self.path == "/api/player":
+        if path == "/api/player":
             station.player_action(data)
-        elif self.path == "/api/library/imports":
+        elif path == "/api/library/imports":
             if self.server.demo:
                 raise StationError("Les fichiers déposés sont accessibles sur le Pi.", 409)
             station.remove_import(data.get("name"), data.get("revision"))
             self._json({"removed": True})
             return
-        elif self.path == "/api/settings":
+        elif path == "/api/settings":
             station.settings(data)
             self.server.announce()
-        elif self.path == "/api/settings/restore":
+        elif path == "/api/settings/restore":
             if self.server.demo:
                 raise StationError("La restauration est disponible sur le Pi.", 409)
             result = backups.restore(station, self.server.dlna, data)
             self.server.announce()
             self._json(result)
             return
-        elif self.path == "/api/settings/share":
+        elif path == "/api/settings/share":
             sharing = self.server.sharing
             if not sharing:
                 raise StationError("Le partage de réglages est disponible sur le Pi.", 409)
@@ -522,65 +582,65 @@ class Request(BaseHTTPRequestHandler):
                 self.server.announce()
             self._json(result)
             return
-        elif self.path == "/api/mcp":
+        elif path == "/api/mcp":
             self._json(self.server.mcp.configure(data.get("action")))
             return
-        elif self.path == "/api/settings/player-api":
+        elif path == "/api/settings/player-api":
             self._json(self.server.player_api.configure(data))
             return
-        elif self.path == "/api/settings/import-share":
+        elif path == "/api/settings/import-share":
             self._json(share_action(data, demo=self.server.demo,
                                     local_upload=not self.server.demo and station.local_music.available()))
             return
-        elif self.path == "/api/external":
+        elif path == "/api/external":
             station.external_action(data)
-        elif self.path == "/api/bluetooth":
+        elif path == "/api/bluetooth":
             station.bluetooth_action(data)
-        elif self.path == "/api/bluetooth/devices":
+        elif path == "/api/bluetooth/devices":
             if self.server.demo:
                 raise StationError("Le jumelage des appareils nécessite un récepteur Bluetooth.", 409)
             self._json(station.bluetooth_devices(data))
             return
-        elif self.path == "/api/ytcast":
+        elif path == "/api/ytcast":
             if self.server.demo:
                 raise StationError("Le récepteur YouTube est disponible sur le Pi.", 409)
             station.ytcast_action(data)
-        elif self.path == "/api/airplay-output":
+        elif path == "/api/airplay-output":
             if self.server.demo:
                 raise StationError("Les sorties AirPlay 2 sont disponibles sur le Pi.", 409)
             station.airplay_output_action(data)
-        elif self.path == "/api/matter-casting":
+        elif path == "/api/matter-casting":
             self.server.matter_casting.action(data)
-        elif self.path == "/api/outputs":
+        elif path == "/api/outputs":
             self._json(station.select_output(data))
             return
-        elif self.path == "/api/player/equalizer":
+        elif path == "/api/player/equalizer":
             if self.server.demo:
                 raise StationError("L’égaliseur est disponible avec le lecteur de la station.", 409)
             self._json(station.change_equalizer(data))
             return
-        elif self.path == "/api/player/equalizer/presets":
+        elif path == "/api/player/equalizer/presets":
             if self.server.demo:
                 raise StationError("Les préréglages sont disponibles avec le lecteur de la station.", 409)
             self._json({"presets": station.save_equalizer_preset(data)})
             return
-        elif self.path == "/api/outputs/mixer":
+        elif path == "/api/outputs/mixer":
             if self.server.demo:
                 raise StationError("Le mixeur matériel nécessite une sortie ALSA.", 409)
             self._json(station.change_hardware_mixer(data))
             return
-        elif self.path == "/api/update":
+        elif path == "/api/update":
             self._json(request_update(self.server.state_dir, data, demo=self.server.demo))
             return
-        elif self.path == "/api/restart":
+        elif path == "/api/restart":
             self._json(request_restart(self.server.state_dir, demo=self.server.demo), 202)
             return
-        elif self.path == "/api/network-libraries":
+        elif path == "/api/network-libraries":
             if self.server.demo:
                 raise StationError("Les partages réseau sont configurables sur le Pi.", 409)
             self._json(station.network_library_action(data))
             return
-        elif self.path == "/api/dlna":
+        elif path == "/api/dlna":
             dlna = self.server.dlna
             if dlna is None:
                 raise StationError("La détection DLNA est disponible sur le Pi.", 409)
@@ -594,38 +654,38 @@ class Request(BaseHTTPRequestHandler):
             else:
                 raise StationError("Commande DLNA inconnue.")
             return
-        elif self.path in ("/api/dlna/play", "/api/dlna/folder"):
+        elif path in ("/api/dlna/play", "/api/dlna/folder"):
             dlna = self.server.dlna
             if dlna is None:
                 raise StationError("La lecture DLNA est disponible sur le Pi.", 409)
             immediate = flag(data.get("immediate"))
             source, item = data.get("source"), data.get("id")
-            if self.path == "/api/dlna/folder":
+            if path == "/api/dlna/folder":
                 tracks = dlna.folder_tracks(source, item)
                 added = station.play_folder([dlna_entry(source, track) for track in tracks], immediate)
                 self._json({**self._state(), "added": added})
                 return
             track = dlna.track(source, item)
             station.play_episode(dlna_entry(source, track), immediate)
-        elif self.path == "/api/podcasts/favorites":
+        elif path == "/api/podcasts/favorites":
             self._json(self.server.podcast_library.set_favorite(data.get("feed"), flag(data.get("enabled"))))
             return
-        elif self.path == "/api/podcasts/status":
+        elif path == "/api/podcasts/status":
             self._json(self.server.podcast_library.set_read(data.get("feed"), data.get("key"), flag(data.get("read"))))
             return
-        elif self.path == "/api/podcasts/play":
+        elif path == "/api/podcasts/play":
             immediate = flag(data.get("immediate"))
             episode = self.server.podcast_library.queued_episode(data.get("feed"), data.get("key"))
             if episode is None:
                 raise StationError("Cet épisode ne figure plus dans le flux.", 404)
             station.play_episode(episode, immediate)
-        elif self.path == "/api/radios":
+        elif path == "/api/radios":
             self._json(self.server.radios.action(data))
             return
-        elif self.path == "/api/radios/play":
+        elif path == "/api/radios/play":
             entry = self.server.radios.entry(data.get("id"), verify=not self.server.demo)
             station.play_episode(entry, True)
-        elif self.path == "/api/radios/cast":
+        elif path == "/api/radios/cast":
             casting = self.server.matter_casting
             target = casting.status()["connected"]
             if not target or target["id"] != data.get("target"):
@@ -667,13 +727,13 @@ class Request(BaseHTTPRequestHandler):
             self._json({"error": "Une erreur interne a interrompu la commande."}, 500)
 
     def do_GET(self):
-        self._guard(self._get)
+        self._guard(self._dispatch)
 
     def do_HEAD(self):
         self.do_GET()
 
     def do_POST(self):
-        self._guard(self._post)
+        self._guard(lambda: self._dispatch(post=True))
 
 
 def _options():

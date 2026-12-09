@@ -1,0 +1,79 @@
+  <template id="multi-group-room">
+    <li class="multi-group-room">
+      <div class="multi-group-room-bar">
+        <label><input type="checkbox"><strong data-name></strong></label>
+        <span data-status></span>
+      </div>
+      <label data-level hidden>
+        <span class="multi-volume-label">Volume <span data-volume-value>—</span></span>
+        <input class="range" type="range" min="0" max="100" step="1" value="0" disabled>
+      </label>
+    </li>
+  </template>
+
+  <template id="multi-station-card">
+    <article class="panel multi-card">
+      <header class="multi-card-header">
+        <span class="room-icon" data-icon="speaker"></span>
+        <div>
+          <h2 data-room></h2>
+          <p class="multi-role" data-master hidden>Station maître</p>
+        </div>
+        <span class="multi-status" data-status>Connexion…</span>
+      </header>
+      <div class="multi-track">
+        <p class="multi-source" data-source hidden></p>
+        <h3 data-title>Lecture</h3>
+        <p data-artist hidden></p>
+      </div>
+      <div class="multi-transport" role="group" aria-label="Commandes de lecture">
+        <button type="button" class="icon-button" data-multi-command="previous" aria-label="Titre précédent" title="Titre précédent" disabled><span data-icon="previous"></span></button>
+        <button type="button" class="icon-button multi-play" data-multi-command="play" aria-label="Lire" title="Lire" disabled><span data-icon="play"></span></button>
+        <button type="button" class="icon-button" data-multi-command="stop" aria-label="Arrêter" title="Arrêter" disabled><span data-icon="stop"></span></button>
+        <button type="button" class="icon-button" data-multi-command="next" aria-label="Titre suivant" title="Titre suivant" disabled><span data-icon="next"></span></button>
+      </div>
+      <div class="multi-volume">
+        <label><span class="multi-volume-label">Volume <span data-volume-value>—</span></span>
+          <input class="range" type="range" min="0" max="100" step="1" value="0" disabled>
+        </label>
+      </div>
+      <p class="inline-error multi-error" data-error role="status" hidden></p>
+      <footer class="multi-card-footer">
+        <a class="text-button" data-open>Ouvrir la station <span data-icon="arrow"></span></a>
+        <button type="button" class="text-button" data-edit aria-haspopup="dialog" hidden>Modifier</button>
+      </footer>
+    </article>
+  </template>
+
+  <dialog id="multi-station-dialog" aria-labelledby="multi-station-dialog-title">
+    <div class="dialog-body">
+      <h2 id="multi-station-dialog-title">Ajouter une station</h2>
+      <div id="multi-station-discovery" class="multi-discovery">
+        <div class="multi-discovery-header">
+          <h3>Stations détectées</h3>
+          <button type="button" class="text-button" id="multi-station-scan"><span data-icon="refresh"></span>Détecter</button>
+        </div>
+        <p id="multi-station-scan-feedback" role="status" hidden></p>
+        <ul id="multi-station-discovered"></ul>
+      </div>
+      <form class="fields" id="multi-station-form">
+        <label><span class="stack-label">Adresse de la station</span>
+          <input name="address" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false"
+                 maxlength="255" placeholder="http://station.local:8080" required>
+        </label>
+        <a class="text-button" id="multi-station-peer-settings" target="_blank" rel="noopener" hidden>
+          Ouvrir les réglages de cette station <span data-icon="arrow"></span>
+        </a>
+        <label><span class="stack-label">Jeton de l’API de lecture</span>
+          <input name="token" type="password" autocomplete="off" maxlength="96" required aria-describedby="multi-token-help">
+        </label>
+        <p id="multi-token-help">Dans <strong>Réglages → API de lecture</strong> de la station à ajouter, créez un jeton et copiez-le ici.</p>
+        <p class="inline-error" id="multi-station-form-error" role="alert" hidden></p>
+        <div class="dialog-actions multi-dialog-actions">
+          <button type="button" class="button danger" id="multi-station-remove" hidden>Retirer</button>
+          <button type="button" class="button secondary" data-dismiss>Annuler</button>
+          <button type="submit" class="button primary">Associer</button>
+        </div>
+      </form>
+    </div>
+  </dialog>

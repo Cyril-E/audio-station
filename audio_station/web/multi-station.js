@@ -1,12 +1,14 @@
 "use strict";
 
-function setupMultiStation({ api, icon }) {
+function setupMultiStation({ api, icon, fullStationPath = "" }) {
   const endpoint = "/api/multi-station";
   const get = (id) => document.getElementById(id);
   const navigation = document.querySelector('[data-route="multi-stations"]');
   const grid = get("multi-station-grid");
   const template = get("multi-station-card");
   const toggle = get("multi-station-toggle");
+  const openMultiStation = get("multi-station-open");
+  const settingsError = get("multi-station-settings-error");
   const retry = get("multi-station-retry");
   const dialog = get("multi-station-dialog");
   const form = get("multi-station-form");
@@ -54,15 +56,17 @@ function setupMultiStation({ api, icon }) {
 
   function setAccess(allowed) {
     enabled = Boolean(allowed);
-    navigation.hidden = !enabled;
+    if (navigation) navigation.hidden = !enabled;
     document.documentElement.classList.toggle("multi-station-enabled", enabled);
-    get("multi-station-open").hidden = !enabled;
-    toggle.textContent = enabled ? "Désactiver" : "Activer";
-    toggle.setAttribute("aria-pressed", String(enabled));
+    if (openMultiStation) openMultiStation.hidden = !enabled;
+    if (toggle) {
+      toggle.textContent = enabled ? "Désactiver" : "Activer";
+      toggle.setAttribute("aria-pressed", String(enabled));
+    }
     if (!enabled) {
       setActive(false);
       selectedRooms.clear();
-      message(get("multi-station-settings-error"), "");
+      if (settingsError) message(settingsError, "");
     }
   }
 
@@ -332,8 +336,8 @@ function setupMultiStation({ api, icon }) {
     const local = station.id === "local";
     select("master").hidden = !local;
     const open = select("open");
-    open.href = local ? "#overview" : `${station.origin}/`;
-    if (!local) {
+    open.href = local ? `${fullStationPath}#overview` : `${station.origin}/`;
+    if (!local || fullStationPath) {
       open.target = "_blank";
       open.rel = "noopener";
     }
@@ -507,15 +511,22 @@ function setupMultiStation({ api, icon }) {
     }
   }
 
-  toggle.addEventListener("click", async () => {
+  if (fullStationPath) {
+    for (const link of get("multi-group-source-links").querySelectorAll("a[href]")) {
+      link.href = `${fullStationPath}${link.hash}`;
+      link.target = "_blank";
+      link.rel = "noopener";
+    }
+  }
+
+  toggle?.addEventListener("click", async () => {
     toggle.disabled = true;
-    const feedback = get("multi-station-settings-error");
-    message(feedback, "");
+    message(settingsError, "");
     try {
       const result = await api(endpoint, { action: "enable", enabled: !enabled });
       setAccess(result.enabled);
     } catch (error) {
-      message(feedback, error.message);
+      message(settingsError, error.message);
     } finally {
       toggle.disabled = false;
     }

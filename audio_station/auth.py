@@ -32,21 +32,21 @@ class AuthError(ValueError):
         self.code = code
 
 
-def session_token(header):
+def session_token(header, *, name=COOKIE_NAME):
     cookie = SimpleCookie()
     try:
         cookie.load(header)
     except CookieError:
         return ""
-    entry = cookie.get(COOKIE_NAME)
+    entry = cookie.get(name)
     return entry.value if entry and len(entry.value) == 43 else ""
 
 
-def session_cookie(token, secure=False, *, remember=False):
+def session_cookie(token, secure=False, *, remember=False, name=COOKIE_NAME, path="/"):
     cookie = SimpleCookie()
-    cookie[COOKIE_NAME] = token
-    entry = cookie[COOKIE_NAME]
-    entry["path"] = "/"
+    cookie[name] = token
+    entry = cookie[name]
+    entry["path"] = path
     entry["max-age"] = (REMEMBER_SECONDS if remember else SESSION_SECONDS) if token else 0
     entry["httponly"] = True
     entry["samesite"] = "Strict"
