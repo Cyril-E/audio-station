@@ -59,9 +59,9 @@ def station_origin(value):
     return f"http://{host}:{port}"
 
 
-def _resolve_station(host, port):
+def _resolve_station(host, port, *, family=socket.AF_UNSPEC):
     # Connect to the checked numeric address so a second lookup cannot change the destination.
-    addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
+    addresses = socket.getaddrinfo(host, port, family=family, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
     for _, _, _, _, (ip, *_) in addresses:
         address = ip_address(ip)
         address = getattr(address, "ipv4_mapped", None) or address
@@ -75,7 +75,8 @@ def _player_view(player):
             or not player["name"].strip() or player.get("playback") not in PLAYBACK_STATES
             or not isinstance(player.get("controllable"), bool)):
         raise StationError("L’adresse ne répond pas comme une MAP Station.", 422)
-    view = {key: player.get(key) for key in ("name", "playback", "source", "volume", "queueLength", "controllable")}
+    view = {key: player.get(key) for key in ("name", "playback", "source", "volume", "queueLength",
+                                             "controllable", "syncAvailable", "receivingGroup")}
     if isinstance(view["source"], str) and view["source"] in REMOTE_SOURCES:
         view["playback"] = "external"
     track = player.get("current")
@@ -84,22 +85,22 @@ def _player_view(player):
     return view
 
 
-def _remote_player(origin, token, command=None):
+def station_request(origin, token, route="", data=None, *, address=None):
     target = urlsplit(origin)
     try:
-        address = _resolve_station(target.hostname, target.port)
+        address = address or _resolve_station(target.hostname, target.port)
         connection = http.client.HTTPConnection(address, target.port, timeout=3)
         try:
             headers = {"Host": target.netloc, "Authorization": f"Bearer {token}", "Accept": "application/json"}
-            if command is None:
-                connection.request("GET", PLAYER_API_PATH, headers=headers)
+            if data is None:
+                connection.request("GET", PLAYER_API_PATH + route, headers=headers)
             else:
                 headers["Content-Type"] = "application/json"
-                connection.request("POST", f"{PLAYER_API_PATH}/commands", json.dumps(command), headers)
+                connection.request("POST", PLAYER_API_PATH + route, json.dumps(data), headers)
             with connection.getresponse() as response:
                 if response.status in (401, 403):
                     raise StationError("Le jeton de lecture est refusé. Créez un jeton sur cette station.", 424)
-                if response.status == 409 and command is not None:
+                if response.status == 409 and data is not None:
                     raise StationError("Le lecteur de cette pièce n’accepte pas cette commande actuellement.", 409)
                 if response.status == 503:
                     raise StationError("Le lecteur de cette pièce est indisponible.", 503)
@@ -116,7 +117,13 @@ def _remote_player(origin, token, command=None):
         player = json.loads(payload)
     except (ValueError, RecursionError) as error:
         raise StationError("La réponse de la station est invalide.", 422) from error
-    return _player_view(player)
+    return player
+
+
+
+def _remote_player(origin, token, command=None):
+    route = "/commands" if command is not None else ""
+    return _player_view(station_request(origin, token, route, command))
 
 
 class MultiStation:
@@ -202,6 +209,13 @@ class MultiStation:
             if identifier != "local" and peer is None:
                 raise StationError("Cette station a été retirée.", 404)
             return peer
+
+    def group_peers(self, identifiers):
+        with self.lock:
+            self._require_enabled()
+            if any(key != "local" and key not in self.peers for key in identifiers):
+                raise StationError("Une des stations sélectionnées a été retirée.", 404)
+            return {key: self.peers.get(key) for key in identifiers}
 
     def status(self, identifier):
         peer = self._peer(identifier)

@@ -205,6 +205,14 @@ Chaque station garde son lecteur et sa file d’attente. Pour une diffusion AirP
 Le jeton est conservé sur le maître. Vous pouvez le remplacer avec **Modifier** sur la carte de la pièce et le révoquer dans les réglages de la station associée.
 Le maître et les autres stations doivent pouvoir se joindre sur le réseau privé.
 
+### Écouter la même musique dans plusieurs pièces
+
+1. Sur la station maître, choisissez un morceau, une radio ou un podcast.
+2. Dans **Stations → Lecture synchronisée**, cochez au moins deux pièces disponibles, puis choisissez **Lire en groupe**. La file d’attente de la station maître alimente toutes les pièces cochées.
+3. Réglez le **Volume par pièce**, ou suspendez la lecture de tout le groupe avec **Mettre en pause**. **Arrêter le groupe** rend les commandes individuelles aux pièces.
+
+La lecture synchronisée nécessite MAP Station 1.15.0 ou une version ultérieure sur le maître et dans chaque pièce sélectionnée. Lisez le groupe depuis la bibliothèque, les radios ou les podcasts du maître.
+
 ## Partager les réglages entre stations
 
 Les deux stations doivent utiliser la version 1.4.0 ou une version ultérieure.

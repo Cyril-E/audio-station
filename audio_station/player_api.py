@@ -12,7 +12,7 @@ from .station import StationError, read_json, save_json, station_name
 PLAYER_API_PATH = "/api/v1/player"
 DEVICE_ID = re.compile(r"[0-9a-f]{24}")
 AUTHORIZATION = re.compile(r"(?i:Bearer) (as_([0-9a-f]{24})\.[A-Za-z0-9_-]{43})")
-REMOTE_SOURCES = {"airplay", "bluetooth", "web", "ytcast"}
+REMOTE_SOURCES = {"airplay", "bluetooth", "web", "ytcast", "sync"}
 COMMANDS = {"play": "resume", "resume": "resume", "pause": "pause", "toggle": "toggle", "stop": "stop",
             "next": "next", "previous": "previous", "seek": "seek", "volume": "volume",
             "repeat": "repeat", "shuffle": "shuffle", "play-id": "play-id"}
@@ -83,6 +83,8 @@ class PlayerApi:
             "current": current,
             "elapsed": snapshot["elapsed"] if current else 0,
             "controllable": controllable,
+            "syncAvailable": bool(snapshot.get("syncAvailable")),
+            "receivingGroup": bool(snapshot.get("receivingGroup")),
             "canSeek": bool(controllable and snapshot["source"] != "radio" and current and current["duration"] > 0),
         }
 

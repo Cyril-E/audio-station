@@ -29,6 +29,7 @@ from .nas import MOUNT_ID, NetworkLibraries, NetworkLibraryError, redact_storage
 from .outputs import OutputDiscoveryError, alsa_outputs, pulse_outputs
 from .podcasts import PodcastLibrary
 from .providers import provider_url
+from .sync_audio import OUTPUT_NAME as SYNC_OUTPUT, SyncAudio, SyncAudioError
 from .ytcast import YtcastError, YtcastReceiver
 
 
@@ -184,6 +185,11 @@ class Station:
         self.spectrum = Spectrum(runtime / "spectrum.fifo")
         self.spectrum_enabled = None
         self.airplay_output = AirplayOutput(state, runtime)
+        self.sync_audio = SyncAudio(runtime)
+        self.sync_receiver = None
+        self.sync_host_volume = None
+        self.sync_host_was_playing = False
+        self.sync_output_check = (None, 0, False)
         self._airplay_output_initialized = False
         self.ytcast = YtcastReceiver(state, runtime, self.mpd_binary)
         self.ytcast_resume_on_failure = False
@@ -246,6 +252,11 @@ class Station:
             spectrum = self.spectrum.config(output_filter)
         except OSError:
             LOG.warning("Impossible de démarrer l’analyse audio.", exc_info=True)
+        group_output = ""
+        try:
+            group_output = self.sync_audio.mpd_config(output_filter)
+        except (OSError, SyncAudioError):
+            LOG.warning("La sortie du groupe synchronisé est indisponible.", exc_info=True)
         config = self.runtime / "mpd.conf"
         config.write_text(
             f"music_directory {config_string(self.music)}\n"
@@ -258,7 +269,8 @@ class Station:
             f"bind_to_address {config_string(self.mpd_endpoint)}\n"
             'zeroconf_enabled "no"\n'
             f"{stereo_format}{equalizer}{self._mpd_output_config(output_filter)}"
-            f"{self.airplay_output.mpd_config(output_filter)}{spectrum}", encoding="utf-8",
+            f"{self.airplay_output.mpd_config(output_filter)}{group_output}{spectrum}",
+            encoding="utf-8",
         )
         self.mpd_endpoint.unlink(missing_ok=True)
         self.mpd_process = subprocess.Popen([self.mpd_binary, "--no-daemon", "--stderr", str(config)],
@@ -450,8 +462,14 @@ class Station:
     def _mpd(self):
         client = Mpd(self.mpd_endpoint)
         try:
-            if self.airplay_output.binary and not self._airplay_output_initialized:
-                self._route_airplay_output(client, bool(self.airplay_output.selected))
+            if not self._airplay_output_initialized:
+                if self.sync_host_volume is not None:
+                    self._route_synchronized_output(client, True)
+                else:
+                    if self.airplay_output.binary:
+                        self._route_airplay_output(client, bool(self.airplay_output.selected))
+                    if self.sync_audio.can_host:
+                        self._route_synchronized_output(client, False)
                 self._airplay_output_initialized = True
             if not self.initial_volume:
                 client.command("setvol", 35)
@@ -479,6 +497,129 @@ class Station:
             mpd.command("disableoutput", previous["outputid"])
         if volume >= 0:
             mpd.command("setvol", volume)
+
+    def _route_synchronized_output(self, mpd, active):
+        outputs = {row["outputname"]: row for row in records(mpd.command("outputs"), ("outputid",))}
+        target = SYNC_OUTPUT if active else OUTPUT_NAME if self.airplay_output.selected else "Audio Station"
+        if target not in outputs:
+            raise MpdError("La sortie du groupe synchronisé n’est pas prête.")
+        if outputs[target]["outputenabled"] == "0":
+            mpd.command("enableoutput", outputs[target]["outputid"])
+        for name in ("Audio Station", OUTPUT_NAME, SYNC_OUTPUT):
+            if name != target and name in outputs and outputs[name]["outputenabled"] == "1":
+                mpd.command("disableoutput", outputs[name]["outputid"])
+
+    def _sync_device_ready(self, *, refresh=False):
+        if self.backend == "null" or not self.sync_audio.can_receive:
+            return False
+        with self.lock:
+            device, expires, ready = self.sync_output_check
+            now = time.monotonic()
+            if refresh or device != self.device or now >= expires:
+                try:
+                    outputs = alsa_outputs() if self.backend == "alsa" else pulse_outputs()
+                    ready = self.device in outputs
+                except OutputDiscoveryError:
+                    ready = False
+                self.sync_output_check = (self.device, now + 15, ready)
+            return ready
+
+    @property
+    def sync_available(self):
+        return self._sync_device_ready()
+
+    def begin_sync_host(self):
+        with self.lock:
+            self._select_player()
+            if self.ytcast.pending is not None or self.sync_host_volume is not None:
+                raise StationError("La station utilise déjà une autre diffusion.", 409)
+            with self._mpd() as mpd:
+                status = dict(mpd.command("status"))
+                if int(status.get("playlistlength", 0)) == 0:
+                    raise StationError("Choisissez d’abord une musique ou une radio sur la station maître.", 409)
+                self.sync_host_was_playing = status.get("state") == "play"
+                self.sync_host_volume = int(status.get("volume", -1))
+                if self.sync_host_was_playing:
+                    self._checkpoint_podcast(mpd, switching=False)
+                    mpd.command("pause", 1)
+                self._terminate_airplay()
+                self._route_synchronized_output(mpd, True)
+
+    def end_sync_host(self, *, rollback=False):
+        with self.lock:
+            volume = self.sync_host_volume
+            if volume is None:
+                return
+            self.sync_host_volume = None
+            try:
+                with self._mpd() as mpd:
+                    playing = dict(mpd.command("status")).get("state") == "play"
+                    if playing:
+                        self._checkpoint_podcast(mpd, switching=False)
+                        mpd.command("pause", 1)
+                    self._route_synchronized_output(mpd, False)
+                    if volume >= 0:
+                        mpd.command("setvol", volume)
+                    if rollback and self.sync_host_was_playing:
+                        mpd.command("pause", 0)
+            except (OSError, MpdError):
+                self._airplay_output_initialized = False
+                LOG.warning("Impossible de rétablir la sortie audio après le groupe.", exc_info=True)
+            self.attempt_airplay = 0
+
+    def _require_independent_output(self):
+        if self.sync_receiver is not None or self.sync_host_volume is not None:
+            raise StationError("Terminez le groupe synchronisé pour changer de sortie audio.", 409)
+
+    def join_sync(self, host, port, stream_key, client, session, *, local=False):
+        with self.lock:
+            if not self._sync_device_ready(refresh=True):
+                raise StationError("La sortie audio de cette pièce est indisponible.", 503)
+            if self.sync_receiver is not None or not local and self.sync_host_volume is not None:
+                raise StationError("Cette pièce est déjà utilisée par un groupe.", 409)
+            self._select_player()
+            if self.ytcast.pending is not None:
+                raise StationError("Le récepteur YouTube Cast démarre sur cette station.", 409)
+            was_playing = False
+            if not local:
+                with self._mpd() as mpd:
+                    was_playing = dict(mpd.command("status")).get("state") == "play"
+                    if was_playing:
+                        self._checkpoint_podcast(mpd, switching=False)
+                        mpd.command("pause", 1)
+            receiver = self.airplay_process
+            self._terminate_airplay()
+            try:
+                if self._running(receiver):
+                    receiver.wait(timeout=3)
+                self.sync_audio.start_client(host, port, stream_key, client, self.backend, self.device)
+            except (OSError, subprocess.SubprocessError, SyncAudioError) as error:
+                self.sync_audio.stop_client()
+                self.attempt_airplay = 0
+                if was_playing:
+                    with contextlib.suppress(OSError, MpdError), self._mpd() as mpd:
+                        mpd.command("pause", 0)
+                raise StationError("La pièce ne peut pas rejoindre le groupe.", 503) from error
+            self.sync_receiver = (host, session, time.monotonic() + 35, was_playing)
+
+    def sync_lease(self, host, session, *, leave=False, rollback=False):
+        with self.lock:
+            if not self.sync_receiver or self.sync_receiver[:2] != (host, session):
+                return {"running": False}
+            if leave or not self.sync_audio.client_running:
+                self._leave_sync(rollback=rollback)
+                return {"running": False}
+            self.sync_receiver = (host, session, time.monotonic() + 35, self.sync_receiver[3])
+            return {"running": True}
+
+    def _leave_sync(self, *, rollback=False):
+        was_playing = self.sync_receiver[3]
+        self.sync_receiver = None
+        self.sync_audio.stop_client()
+        self.attempt_airplay = 0
+        if rollback and was_playing:
+            with contextlib.suppress(OSError, MpdError), self._mpd() as mpd:
+                mpd.command("pause", 0)
 
     def _local_airplay_names(self):
         return self.preferences["airplayName"], self.airplay_name
@@ -521,6 +662,8 @@ class Station:
             if self.closed:
                 return
             now = time.monotonic()
+            if self.sync_receiver and (now >= self.sync_receiver[2] or not self.sync_audio.client_running):
+                self._leave_sync()
             if self.equalizer_request:
                 gains, balance, result = self.equalizer_request
                 self.equalizer_request = None
@@ -530,7 +673,10 @@ class Station:
                     except (StationError, OSError, MpdError) as error:
                         result.set_exception(error)
             if self.airplay_output.maintain(self._local_airplay_names()) and self.airplay_output.selected:
-                self._recover_airplay_output()
+                if self.sync_host_volume is not None:
+                    self.airplay_output.selected = ()
+                else:
+                    self._recover_airplay_output()
             if self.ytcast.pending is not None:
                 # MPD ties the child to its spawning thread on Linux.
                 self._start_ytcast()
@@ -574,7 +720,7 @@ class Station:
             if not self._running(self.airplay_process):
                 self.airplay_active = False
                 if (self.airplay_binary and self.preferences["airplayEnabled"]
-                        and not self.ytcast.active and not self.bluetooth.status()["active"]
+                        and self.sync_receiver is None and self.sync_host_volume is None and not self.ytcast.active and not self.bluetooth.status()["active"]
                         and not self.retiring and now >= self.attempt_airplay):
                     self.attempt_airplay = now + 8
                     try:
@@ -595,6 +741,7 @@ class Station:
             self.network.close()
             self.ytcast.stop()
             self.airplay_output.close()
+            self.sync_audio.close()
             try:
                 self.bluetooth.stop()
             except BluetoothError as error:
@@ -633,6 +780,8 @@ class Station:
                     LOG.warning("MPD indisponible au démarrage de la diffusion AirPlay")
 
     def _select_player(self):
+        if self.sync_receiver is not None and self.sync_host_volume is None:
+            raise StationError("Pilotez cette pièce depuis la station maître du groupe.", 409)
         if self.ytcast.active:
             raise StationError("Quittez le mode YouTube Cast pour reprendre le lecteur.", 409)
         if self.bluetooth.status()["active"]:
@@ -683,7 +832,10 @@ class Station:
             self.queue_version = None
         playback = {"play": "playing", "pause": "paused"}.get(status.get("state"), "idle")
         source = current["source"] if current else None
-        if bluetooth["active"]:
+        receiving_group = self.sync_receiver is not None and self.sync_host_volume is None
+        if receiving_group:
+            source, playback, current = "sync", "external", None
+        elif bluetooth["active"]:
             source, playback, current = "bluetooth", "external", None
         elif self.ytcast.active:
             source, playback, current = "ytcast", "external", None
@@ -701,6 +853,8 @@ class Station:
             **self.preferences,
             "demo": False, "device": device, "localAudio": self.backend != "null",
             "musicDirectory": str(self.music), "mpdAvailable": mpd_available, "desktop": bool(self.browser_binary),
+            "syncAvailable": self.sync_available, "receivingGroup": receiving_group,
+            "hostingGroup": self.sync_host_volume is not None,
             "airplayAvailable": airplay_available, "airplayMode": self.airplay_mode,
             "airplayAdvertisedName": self.airplay_name if airplay_available else None,
             "airplayOutput": self.airplay_output.status(),
@@ -1132,6 +1286,7 @@ class Station:
             self._change_airplay_outputs(tuple(ids))
 
     def _change_airplay_outputs(self, ids):
+        self._require_independent_output()
         self._select_player()
         sender = self.airplay_output
         previous = sender.selected
@@ -1159,6 +1314,7 @@ class Station:
         sender.selected = ids
 
     def _apply_output(self, updated, device):
+        self._require_independent_output()
         self._select_player()
         self._checkpoint_podcast()
         self._terminate_airplay()
@@ -1198,6 +1354,7 @@ class Station:
                     self.bluetooth_selected = False
                     self.attempt_airplay = 0
                 elif action in ("enable", "pair"):
+                    self._require_independent_output()
                     status = self.bluetooth.status()
                     activating = not status["active"]
                     if activating:
@@ -1242,6 +1399,7 @@ class Station:
                 raise StationError("Commande YouTube Cast inconnue.")
             if self.ytcast.active:
                 return
+            self._require_independent_output()
             self._select_player()
             try:
                 self.ytcast.schedule(self.preferences["name"])
@@ -1287,6 +1445,7 @@ class Station:
             if provider == "close":
                 self._terminate_browser()
                 return
+            self._require_independent_output()
             url = provider_url(provider, data.get("url", ""))
             if not self.browser_binary:
                 raise StationError("Le navigateur du Pi nécessite Raspberry Pi OS avec bureau.", 409)
@@ -1317,6 +1476,11 @@ class Station:
     def player_action(self, data):
         action, value = data.get("action"), data.get("value")
         with self.lock, self._mpd() as mpd:
+            if action in {"stop", "volume"}:
+                if self.sync_receiver is not None and self.sync_host_volume is None:
+                    self._select_player()
+                if action == "volume" and self.sync_host_volume is not None:
+                    raise StationError("Réglez le volume de chaque pièce dans l’onglet Stations.", 409)
             if action in {"toggle", "pause", "resume", "next", "previous", "seek", "play-id", "play-track"}:
                 self._select_player()
             if action in {"stop", "clear", "play-id"}:

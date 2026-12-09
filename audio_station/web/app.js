@@ -49,7 +49,7 @@ const timeText = (seconds) => {
   const minutes = Math.floor(value / 60);
   return `${minutes}:${String(value % 60).padStart(2, "0")}`;
 };
-const isRemoteSource = (source) => ["airplay", "web", "bluetooth", "ytcast"].includes(source);
+const isRemoteSource = (source) => ["airplay", "web", "bluetooth", "ytcast", "sync"].includes(source);
 const appearanceKey = "audio-station-appearance";
 const appearanceModes = ["system", "light", "dark"];
 const appearancePalettes = ["maison", "forest", "ocean", "plum", "sunset"];
@@ -705,6 +705,10 @@ function renderPlayer() {
       icon: "bluetooth", tag: "Bluetooth", title: bluetooth?.name || state.bluetoothName || "Récepteur Bluetooth",
       status: bluetooth?.pairing ? "Jumelage ouvert" : "Mode actif", device: "l’appareil connecté",
     },
+    sync: {
+      icon: "speaker", tag: "Groupe synchronisé", title: "Lecture de groupe",
+      status: "Pièce associée", device: "la station maître",
+    },
     ytcast: {
       icon: "video", tag: "YouTube Cast", title: state.ytcast?.name || "Récepteur YouTube",
       status: state.ytcast?.ready ? "Prêt à recevoir" : "Démarrage…", device: "l’application YouTube",
@@ -720,7 +724,7 @@ function renderPlayer() {
   text("#now-album", current?.album || "");
   text("#now-title", remote?.title || current?.liveTitle || current?.title || "Rien en lecture");
   const speakers = state.airplayOutput?.outputs.filter((speaker) => state.airplayOutput.selected.includes(speaker.id)) || [];
-  $("#now-airplay-output").hidden = locked || !state.airplayOutput?.selected.length;
+  $("#now-airplay-output").hidden = locked || state.hostingGroup || !state.airplayOutput?.selected.length;
   text("#now-airplay-output > span:last-child", speakers.map((speaker) => speaker.name).join(", ") || "Sortie AirPlay 2");
   text("#now-artist", remote ? `Pilotez la lecture et le volume depuis ${remote.device}.` :
     current?.liveTitle ? current.title : current ? current.artist || "" : "Choisissez une source audio.");
@@ -741,7 +745,7 @@ function renderPlayer() {
 
   const seek = $("#seek");
   const duration = current?.duration || 0;
-  $("#timeline").hidden = source === "radio" || source === "ytcast";
+  $("#timeline").hidden = source === "radio" || source === "ytcast" || source === "sync";
   seek.disabled = !duration || locked || !mpdAvailable;
   if (!editing.has("seek")) {
     seek.max = String(Math.ceil(duration) || 100);
@@ -767,7 +771,7 @@ function renderPlayer() {
   renderMiniPlayer(current, playback, locked);
 
   const volumeSlider = $("#volume");
-  volumeSlider.disabled = volume === null || locked;
+  volumeSlider.disabled = volume === null || locked || state.hostingGroup;
   if (!editing.has("volume")) {
     volumeSlider.value = String(volume ?? 0);
     fill(volumeSlider);

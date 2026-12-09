@@ -237,6 +237,49 @@ if ((owntone_available)); then
         printf '%s\n' 'Les bibliothèques installées sont incompatibles avec le moteur OwnTone fourni.' >&2
     fi
 fi
+# Retain only the Snapcast programs. Installing the packages themselves would
+# enable their services independently of MAP Station.
+install_snapcast() (
+    local package dependency
+    local candidates=() dependencies=()
+    local work="$build_dir/snapcast"
+    mkdir -p -- "$work/programs" "$work/notices" || return 1
+    cd -- "$work" || return 1
+    apt-get download snapserver snapclient || return 1
+    for package in snapserver snapclient; do
+        candidates=("${package}"_*.deb)
+        if [[ ${#candidates[@]} != 1 || ! -f ${candidates[0]} ]]; then
+            return 1
+        fi
+        dependency=$(dpkg-deb -f "${candidates[0]}" Depends) || return 1
+        if [[ -z $dependency ]]; then
+            return 1
+        fi
+        dependencies+=("$dependency")
+        dpkg-deb -x "${candidates[0]}" "$package" || return 1
+        install -m 0755 "$package/usr/bin/$package" "$work/programs/$package" || return 1
+        install -m 0644 "$package/usr/share/doc/$package/copyright" "$work/notices/$package.txt" || return 1
+    done
+    apt-get -y --no-install-recommends --no-upgrade --no-remove satisfy "${dependencies[@]}" || return 1
+    for package in snapserver snapclient; do
+        "$work/programs/$package" --version >/dev/null || return 1
+    done
+    install -d -m 0755 "$staged/libexec" "$staged/licenses" || return 1
+    mv -- "$work/programs" "$staged/libexec/snapcast" || return 1
+    mv -- "$work/notices" "$staged/licenses/snapcast" || return 1
+)
+
+if ! install_snapcast; then
+    rm -rf -- "$staged/libexec/snapcast" "$staged/licenses/snapcast"
+    if [[ -x $install_dir/libexec/snapcast/snapserver && -x $install_dir/libexec/snapcast/snapclient ]]; then
+        install -d -m 0755 "$staged/libexec" "$staged/licenses"
+        cp -a -- "$install_dir/libexec/snapcast" "$staged/libexec/"
+        cp -a -- "$install_dir/licenses/snapcast" "$staged/licenses/"
+        printf '%s\n' 'Mise à jour de Snapcast indisponible. Le moteur installé est conservé.' >&2
+    else
+        printf '%s\n' 'Snapcast est indisponible. La lecture par station reste accessible.' >&2
+    fi
+fi
 if ((lxc)) && [[ ! -x $staged/libexec/owntone/sbin/owntone &&
                  ! -x /usr/local/libexec/audio-station/owntone/sbin/owntone ]]; then
     owntone_files="$install_dir/libexec/owntone"

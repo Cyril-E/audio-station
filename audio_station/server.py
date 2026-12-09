@@ -30,6 +30,7 @@ from .nas import NetworkLibraryError, redact_storage_message
 from .player_api import PLAYER_API_PATH, PlayerApi
 from .sharing import MAX_OFFER_SIZE, OFFER_PATH, SettingsSharing
 from .smb_share import ShareError, share_action, share_status
+from .sync_group import GROUP_PATH, RECEIVER_ROUTE, SyncGroup, receiver_action
 from .station import QUEUE_LIMIT, QUEUE_PAGE, Station, StationError, flag, integer, read_json, save_json, station_name
 from .updates import UpdateError, current_version, request_restart, request_update, restart_status, update_status
 
@@ -75,11 +76,14 @@ class Server(ThreadingHTTPServer):
         self.mcp = Mcp(station, self.dlna, self.state_dir, self.version)
         self.player_api = PlayerApi(station, self.state_dir, self.version)
         self.multi_station = MultiStation(self.player_api, self.state_dir, demo=self.demo)
+        self.sync_group = SyncGroup(self.multi_station)
         self.podcast_library = (podcasts.PodcastLibrary(None, read_json, save_json) if self.demo
                                 else station.podcast_library)
         self.radios = radios.Radios(self.state_dir)
 
     def server_close(self):
+        if hasattr(self, "sync_group"):
+            self.sync_group.close()
         self.matter_casting.close()
         super().server_close()
 
@@ -298,6 +302,8 @@ class Request(BaseHTTPRequestHandler):
                                     local_upload=not self.server.demo and station.local_music.available()))
         elif parsed.path == "/api/stations":
             self._json(self.server.discovery.scan())
+        elif parsed.path == GROUP_PATH:
+            self._json(self.server.sync_group.view())
         elif parsed.path == MULTI_STATION_PATH:
             self._json(self.server.multi_station.list())
         elif match := MULTI_PLAYER_PATH.fullmatch(parsed.path):
@@ -358,9 +364,9 @@ class Request(BaseHTTPRequestHandler):
                        {"WWW-Authenticate": f'Bearer realm="{APP_NAME} Player"'})
             return
         route = parsed.path.removeprefix(PLAYER_API_PATH)
-        if route not in ("", "/queue", "/commands"):
+        if route not in ("", "/queue", "/commands", RECEIVER_ROUTE):
             raise StationError("Adresse inconnue.", 404)
-        methods = ("POST",) if route == "/commands" else ("GET", "HEAD")
+        methods = ("POST",) if route in ("/commands", RECEIVER_ROUTE) else ("GET", "HEAD")
         if self.command not in methods:
             self._json({"error": "Méthode non disponible pour cette adresse."}, 405, {"Allow": ", ".join(methods)})
             return
@@ -387,7 +393,10 @@ class Request(BaseHTTPRequestHandler):
             raise StationError("Commande JSON invalide.") from error
         if not isinstance(data, dict):
             raise StationError("Commande JSON invalide.")
-        self._json(player.command(data))
+        if route == RECEIVER_ROUTE:
+            self._json(receiver_action(self.server.station, self.client_address[0], data))
+        else:
+            self._json(player.command(data))
 
     def _mcp(self):
         if self.headers.get("Origin") is not None or not local_address(self.client_address[0]):
@@ -477,8 +486,11 @@ class Request(BaseHTTPRequestHandler):
             self._auth_action(self.path, data)
             return
         station = self.server.station
+        if self.path == GROUP_PATH:
+            self._json(self.server.sync_group.action(data))
+            return
         if self.path == MULTI_STATION_PATH:
-            self._json(self.server.multi_station.configure(data))
+            self._json(self.server.sync_group.configure_registry(data))
             return
         if match := MULTI_PLAYER_PATH.fullmatch(self.path):
             self._json(self.server.multi_station.command(match[1], data))

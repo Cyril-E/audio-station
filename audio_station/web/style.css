@@ -524,6 +524,33 @@ dialog::backdrop { background: rgb(14 41 31 / 47%); }
 .multi-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 17px; }
 .multi-toolbar .settings-hint { margin: 0; }
 #multi-station-add { margin-left: auto; }
+.multi-group { padding: clamp(14px, 2.5vw, 22px); margin-bottom: 17px; }
+.multi-group-header, .multi-group-source, .multi-group-room-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 16px;
+}
+.multi-group-header, .multi-group-source { flex-wrap: wrap; }
+.multi-group h2 { font-size: 1.22rem; letter-spacing: -.025em; }
+.multi-group h3 { font-size: .9rem; }
+.multi-group .settings-hint { margin: 4px 0 0; }
+.multi-group-source { margin: 14px 0 15px; padding: 11px 12px; background: var(--soft); border-radius: 11px; }
+.multi-group-source strong { display: block; overflow-wrap: anywhere; }
+.multi-group-source p { color: var(--muted); font-size: .79rem; overflow-wrap: anywhere; }
+.multi-group-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.multi-group-actions .text-button { min-height: 36px; }
+.multi-group-rooms {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 8px;
+  margin: 8px 0 11px; padding: 0; list-style: none;
+}
+.multi-group-room { min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; }
+.multi-group-room:has(:checked) { border-color: var(--focus); background: var(--soft); }
+.multi-group-room-bar { min-height: 27px; flex-wrap: wrap; }
+.multi-group-room-bar label { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: .87rem; }
+.multi-group-room-bar strong { overflow-wrap: anywhere; }
+.multi-group-room input[type="checkbox"] { width: 18px; height: 18px; flex: 0 0 auto; margin: 0; accent-color: var(--green); }
+.multi-group-room-bar [data-status] { color: var(--muted); font-size: .73rem; }
+.multi-group-room [data-level] { display: block; margin-top: 6px; }
+.multi-group-room .range { height: 28px; }
+.multi-group .multi-error { margin: 10px 0 0; overflow-wrap: anywhere; }
 .multi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr)); gap: 15px; }
 .multi-card { display: grid; grid-template-rows: auto minmax(88px, 1fr) auto auto auto; gap: 15px; padding: 18px; }
 .multi-card-header { display: grid; grid-template-columns: 39px minmax(0, 1fr) auto; align-items: center; gap: 9px; }
