@@ -35,7 +35,12 @@ function initAudioTools(request, isRemoteSource) {
   let sampling = false;
   let cycle = 0;
   let timer;
+  const modeKey = "map-station-spectrum-mode";
   let mode = "bars";
+  try {
+    if (localStorage.getItem(modeKey) === "history") mode = "history";
+  } catch {}
+  modes.forEach((item) => item.setAttribute("aria-pressed", item.dataset.spectrumMode === mode));
   let axis = "";
   let applied = null;
   let sliders = [];
@@ -201,6 +206,15 @@ function initAudioTools(request, isRemoteSource) {
     center.disabled = settings.balance === 0;
     const matches = presets.filter((item) => sameSettings(item, settings));
     presetSelect.value = matches.find((item) => item.name === presetSelect.value)?.name ?? matches[0]?.name ?? "";
+    // The summary always describes what the station has applied, even while a change is pending.
+    if (!state?.audioProcessing?.equalizer?.available || !applied) {
+      eqStatus.textContent = "Indisponible";
+    } else {
+      const name = sameSettings(settings, applied) ? presetSelect.value :
+        presets.find((item) => sameSettings(item, applied))?.name;
+      const corrected = applied.balance || applied.gains.some((gain) => gain !== 0);
+      eqStatus.textContent = name || (corrected ? "Correction active" : "À plat");
+    }
   }
 
   function showFeedback(message, error = false) {
@@ -211,7 +225,6 @@ function initAudioTools(request, isRemoteSource) {
 
   function renderEqualizer(settings) {
     if (!settings) {
-      eqStatus.textContent = "Indisponible";
       renderControls();
       return;
     }
@@ -239,8 +252,6 @@ function initAudioTools(request, isRemoteSource) {
       }
       applied = next;
     }
-    eqStatus.textContent = !settings.available ? "Indisponible" :
-      settings.balance || settings.gains.some((gain) => gain !== 0) ? "Correction active" : "À plat";
     if (settings.error) showFeedback(settings.error, true);
     renderControls();
   }
@@ -292,6 +303,7 @@ function initAudioTools(request, isRemoteSource) {
 
   modes.forEach((button) => button.addEventListener("click", () => {
     mode = button.dataset.spectrumMode;
+    try { localStorage.setItem(modeKey, mode); } catch {}
     modes.forEach((item) => item.setAttribute("aria-pressed", item === button));
     if (state?.audioProcessing?.spectrum) drawAxes(state.audioProcessing.spectrum);
     draw();

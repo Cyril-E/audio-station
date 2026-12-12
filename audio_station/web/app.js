@@ -2,7 +2,10 @@
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
-const text = (selector, value) => { $(selector).textContent = value; };
+const text = (selector, value) => {
+  const node = $(selector);
+  if (node.textContent !== value) node.textContent = value;
+};
 const escape = (value = "") => String(value).replace(/[&<>"']/g, (char) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const timeText = (seconds) => {
@@ -44,7 +47,12 @@ function renderAppearance() {
   const form = $("#appearance-form");
   form.elements.mode.value = mode;
   form.elements.palette.value = palette;
-  $('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--deep").trim();
+  const toggle = $("#theme-toggle");
+  const dark = root.dataset.mode === "dark";
+  toggle.title = dark ? "Activer le mode clair" : "Activer le mode sombre";
+  toggle.setAttribute("aria-label", toggle.title);
+  toggle.firstElementChild.innerHTML = icon(dark ? "sun" : "moon");
+  $('meta[name="theme-color"]').content = getComputedStyle(root).backgroundColor;
 }
 
 function setAppearance(value) {
@@ -61,14 +69,15 @@ const providers = {
   "apple-music": { name: "Apple Music", url: "https://music.apple.com/fr/browse", hosts: ["music.apple.com"], icon: "note", tint: "lavender", caption: "Lecture avec abonnement et navigateur compatible." },
 };
 const pages = {
-  overview: ["À l’écoute", "Pilotez la musique de votre pièce."],
-  "multi-stations": ["Toutes les stations", "Consultez et pilotez la lecture de chaque pièce."],
-  library: ["Bibliothèques", "Parcourez vos dossiers et serveurs audio."],
-  podcasts: ["Podcasts", "Trouvez une émission et écoutez-la sur la station."],
-  radios: ["Radios", "Écoutez des stations en direct sur le Raspberry Pi."],
-  services: ["Services", "Ouvrez vos playlists dans les lecteurs officiels."],
-  settings: ["Réglages", "Configurez cette station audio."],
+  overview: "À l’écoute",
+  "multi-stations": "Toutes les stations",
+  library: "Bibliothèque",
+  podcasts: "Podcasts",
+  radios: "Radios",
+  services: "Services",
+  settings: "Réglages",
 };
+const settingsSections = new Set($$(".settings-shortcuts a").map((link) => link.hash.slice(1)));
 let state = null;
 let activePage = "";
 let stationTabName = document.title;
@@ -169,20 +178,21 @@ function toast(message, error = false) {
   toastTimer = setTimeout(() => { node.hidden = true; }, error ? 6500 : 2800);
 }
 
-async function api(path, data) {
+async function api(path, data, signal) {
   const options = data === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json", "X-Audio-Station": "1" },
     body: JSON.stringify(data),
   };
-  const response = await fetch(path, options);
-  const result = await response.json().catch(() => ({}));
+  const response = await fetch(path, { ...options, signal });
+  const result = await response.json().catch(() => null);
   if (!response.ok) {
     if ((!path.startsWith("/api/auth/") && response.status === 401) ||
-        ["setup_required", "account_already_configured"].includes(result.code)) {
+        ["setup_required", "account_already_configured"].includes(result?.code)) {
       checkSession();
     }
-    throw new Error(result.error || "La station ne répond pas.");
+    throw new Error(result?.error || "La station ne répond pas.");
   }
+  if (result === null) throw new Error("Réponse illisible de la station.");
   return result;
 }
 
@@ -198,7 +208,7 @@ function displayError(selector, message) {
 
 function renderTabTitle() {
   stationTabName = state?.name ?? stationTabName;
-  const page = canUseStation() && activePage !== "overview" ? pages[activePage]?.[0] : "";
+  const page = canUseStation() && activePage !== "overview" ? pages[activePage] : "";
   const title = page ? `${stationTabName} · ${page}` : stationTabName;
   if (document.title !== title) document.title = title;
 }
@@ -227,6 +237,8 @@ function applySession(result) {
   displayError("#auth-error", "");
   if (!open) {
     $$("dialog[open]").forEach((dialog) => dialog.close());
+    stateRequest?.abort();
+    stateRequest = null;
     state = null;
     audioTools.render(null);
     renderTabTitle();
@@ -619,15 +631,28 @@ async function inspectUpdate(install = false) {
 
 function setConnection(available) {
   $("#room-dot").classList.toggle("on", available);
-  text("#room-status", available ? (state?.demo ? "Aperçu local" : "Station en ligne") : "Station indisponible");
+  $(".room-status").classList.toggle("offline", !available);
+  $(".room-status").classList.toggle("online", available);
+  text("#room-status", available ? (state?.demo ? "Aperçu local" : "En ligne") : "Station indisponible");
 }
 
 function fill(range) {
   range.style.setProperty("--fill", `${100 * Number(range.value) / Number(range.max || 100)}%`);
 }
 
-function renderMiniPlayer(current, playback, locked) {
-  const visible = current && !locked && ["playing", "paused"].includes(playback);
+let playerVisible = true;
+if ("IntersectionObserver" in window) {
+  new IntersectionObserver(([entry]) => {
+    if (activePage !== "overview") return;
+    playerVisible = entry.isIntersecting;
+    renderMiniPlayer();
+  }, { root: $("#station-view") }).observe($(".player"));
+}
+
+function renderMiniPlayer() {
+  const { current, playback, source } = state ?? {};
+  const showControls = activePage !== "multi-stations" && (activePage !== "overview" || !playerVisible);
+  const visible = showControls && current && !isRemoteSource(source) && ["playing", "paused"].includes(playback);
   $("#mini-player").hidden = !visible;
   if (!visible) return;
 
@@ -680,10 +705,18 @@ function renderPlayer() {
   const tag = remote?.tag || { nas: "Bibliothèque réseau", local: "Musique du Pi", podcast: "Podcast", dlna: "Serveur DLNA", radio: "Radio" }[source] || "Lecteur audio";
   const sourceIcon = remote?.icon || { podcast: "podcast", radio: "radio" }[source] || "disc";
   text("#now-source > span:last-child", tag);
-  $("#now-source > span:first-child").innerHTML = icon(sourceIcon);
+  for (const badge of [$("#now-source > span:first-child"), $("#cover > span")]) {
+    if (badge.dataset.icon !== sourceIcon) {
+      badge.dataset.icon = sourceIcon;
+      badge.innerHTML = icon(sourceIcon);
+    }
+  }
+  $("#now-status").classList.toggle("playing", playing);
   text("#now-status", remote?.status || { playing: source === "radio" ? "En direct" : "En lecture", paused: "En pause", idle: "" }[playback]);
   text("#now-album", current?.album || "");
-  text("#now-title", remote?.title || current?.liveTitle || current?.title || "Rien en lecture");
+  const title = remote?.title || current?.liveTitle || current?.title || "Rien en lecture";
+  text("#now-title", title);
+  if ($("#now-title").title !== title) $("#now-title").title = title;
   const speakers = state.airplayOutput?.outputs.filter((speaker) => state.airplayOutput.selected.includes(speaker.id)) || [];
   $("#now-airplay-output").hidden = locked || state.hostingGroup || !state.airplayOutput?.selected.length;
   text("#now-airplay-output > span:last-child", speakers.map((speaker) => speaker.name).join(", ") || "Sortie AirPlay 2");
@@ -692,7 +725,6 @@ function renderPlayer() {
   $("#close-player").hidden = source !== "web";
   $("#manage-bluetooth").hidden = source !== "bluetooth";
   $("#manage-ytcast").hidden = source !== "ytcast";
-  $("#cover > span").innerHTML = icon(sourceIcon);
   const art = ["nas", "local"].includes(current?.source) && current.id !== null
     ? state.demo ? "/assets/demo-cover.jpg" : `/api/art/${current.id}` : "";
   const key = `${current?.path || ""}|${art}`;
@@ -721,6 +753,7 @@ function renderPlayer() {
 
   const label = playing ? "Mettre en pause" : "Lire";
   for (const toggle of $$('[data-command="toggle"]')) {
+    if (toggle.title === label) continue;
     toggle.title = label;
     toggle.setAttribute("aria-label", label);
     toggle.firstElementChild.innerHTML = icon(playing ? "pause" : "play");
@@ -729,7 +762,7 @@ function renderPlayer() {
   transport.forEach((button) => { button.disabled = locked || !mpdAvailable || !state.queueLength; });
   $('[data-command="repeat"]').setAttribute("aria-pressed", String(repeat));
   $('[data-command="shuffle"]').setAttribute("aria-pressed", String(shuffle));
-  renderMiniPlayer(current, playback, locked);
+  renderMiniPlayer();
 
   const volumeSlider = $("#volume");
   volumeSlider.disabled = volume === null || locked || state.hostingGroup;
@@ -739,8 +772,9 @@ function renderPlayer() {
     text("#volume-value", volume === null || source === "bluetooth" ? "–" : `${volume} %`);
   }
   const note = $("#volume-note");
-  note.hidden = !locked;
-  note.textContent = remote ? `Réglez le volume depuis ${remote.device}.` : "";
+  note.hidden = !locked && !state.hostingGroup;
+  note.textContent = state.hostingGroup ? "Réglez le volume de chaque pièce dans Stations." :
+    remote ? `Réglez le volume depuis ${remote.device}.` : "";
 }
 
 function visibleQueue() {
@@ -792,7 +826,7 @@ function renderQueue() {
       const handle = canReorder ? `<button type="button" class="icon-button queue-handle" data-move-id="${item.id}"
         aria-label="Déplacer ${escape(item.title)}" aria-describedby="queue-reorder-hint" aria-keyshortcuts="ArrowUp ArrowDown"
         title="Déplacer le titre">${icon("grip")}</button>` : "";
-      return `<li class="queue-row${playing ? " current" : ""}" data-queue-id="${item.id}">${handle}
+      return `<li class="queue-row${playing ? " current" : ""}"${playing ? ' aria-current="true"' : ""} data-queue-id="${item.id}">${handle}
         <button type="button" class="queue-play" data-play-id="${item.id}" aria-label="Lire ${escape(item.title)}"${locked || !state.mpdAvailable ? " disabled" : ""}>
           <span class="queue-art preview-${index % 4}">${cover}</span>
           <span class="queue-info"><strong>${escape(item.title)}</strong><small>${escape(description)}</small></span>
@@ -830,7 +864,8 @@ function queueDragPosition() {
   const list = $("#queue");
   const { x, y } = drag;
   const bounds = list.getBoundingClientRect();
-  const inside = x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
+  const bottom = Math.min(bounds.bottom, $("#station-view").getBoundingClientRect().bottom);
+  const inside = x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bottom;
   const rowAt = (offset) => document.elementFromPoint(x, y + offset)?.closest("[data-queue-id]");
   const row = inside ? rowAt(0) || rowAt(4) || rowAt(-4) : null;
   drag.target?.removeAttribute("data-queue-drop");
@@ -842,7 +877,6 @@ function queueDragPosition() {
   }
   if (!inside) return;
   const top = Math.max(bounds.top, 0);
-  const bottom = Math.min(bounds.bottom, window.innerHeight);
   const step = y < top + 23 ? -7 : y > bottom - 23 ? 7 : 0;
   if (step) {
     const previous = list.scrollTop;
@@ -1071,16 +1105,24 @@ function render() {
   if (activePage === "podcasts" && state.podcastRevision !== podcastOverviewRevision) refreshPodcastOverview();
 }
 
+// Only one snapshot in flight, even when a station takes longer than the poll interval.
+let stateRequest = null;
 async function refresh() {
-  if (pending || !canUseStation()) return;
+  if (pending || stateRequest || !canUseStation()) return;
+  const controller = new AbortController();
+  stateRequest = controller;
+  const timeout = setTimeout(() => controller.abort(), 12000);
   const request = ++requests;
   try {
-    const updated = await api("/api/state");
+    const updated = await api("/api/state", undefined, controller.signal);
     if (request !== requests) return;
     state = updated;
     render();
   } catch {
     if (request === requests) setConnection(false);
+  } finally {
+    clearTimeout(timeout);
+    if (stateRequest === controller) stateRequest = null;
   }
 }
 
@@ -2154,17 +2196,25 @@ async function configurePlayerApi(change) {
   }
 }
 
+function focusSection(section) {
+  section.querySelector("h3").focus({ preventScroll: true });
+  section.scrollIntoView({ block: "start" });
+}
+
 function navigate() {
   const hash = location.hash.slice(1) || "overview";
-  if (hash === "main") return;
-  const updatesLink = hash === "updates";
+  if (hash === "main" && activePage) return;
+  const target = settingsSections.has(hash) ? document.getElementById(hash) : null;
   const available = Object.hasOwn(pages, hash) && (hash !== "multi-stations" || multiStation.enabled());
-  const page = updatesLink ? "settings" : available ? hash : "overview";
+  const page = target ? "settings" : available ? hash : "overview";
   if (activePage === page) {
-    if (updatesLink) $("#update-heading").focus();
+    if (target) focusSection(target);
+    else $("#station-view").scrollTop = 0;
     return;
   }
   activePage = page;
+  if (page === "overview") playerVisible = true;
+  renderMiniPlayer();
   multiStation.setActive(page === "multi-stations");
   audioTools.render(state, page === "overview");
   $$("[data-page]").forEach((node) => { node.hidden = node.id !== page; });
@@ -2172,8 +2222,8 @@ function navigate() {
     if (node.dataset.route === page) node.setAttribute("aria-current", "page");
     else node.removeAttribute("aria-current");
   });
-  text("#page-title", pages[page][0]);
-  text("#page-subtitle", pages[page][1]);
+  text("#page-title", pages[page]);
+  if (!target) $("#station-view").scrollTop = 0;
   renderTabTitle();
   if (page === "library") {
     requestDlna();
@@ -2194,7 +2244,7 @@ function navigate() {
     configureSmbShare();
     refreshShareStatus();
     $("#backup-settings").hidden = $("#station-discovery-settings").hidden = Boolean(session?.demo);
-    if (updatesLink) $("#update-heading").focus();
+    if (target) focusSection(target);
   } else {
     $("#mcp-token").value = "";
     $("#mcp-token-field").hidden = true;
@@ -2550,6 +2600,9 @@ for (const id of ["seek", "volume"]) {
   range.addEventListener("blur", () => editing.delete(id));
 }
 $("#artwork").addEventListener("error", (event) => { event.currentTarget.hidden = true; });
+$("#theme-toggle").addEventListener("click", () => {
+  setAppearance({ ...appearance, mode: document.documentElement.dataset.mode === "dark" ? "light" : "dark" });
+});
 $("#appearance-form").addEventListener("change", (event) => {
   const { mode, palette } = event.currentTarget.elements;
   setAppearance({ mode: mode.value, palette: palette.value });
@@ -2568,7 +2621,11 @@ renderAppearance();
 buildServices();
 const audioTools = initAudioTools(requestAudioTools, isRemoteSource);
 checkSession();
-setInterval(refresh, 1800);
+function pollState() {
+  if (!document.hidden) refresh();
+}
+document.addEventListener("visibilitychange", pollState);
+setInterval(pollState, 1800);
 setInterval(loadBluetoothDevices, 3000);
 setInterval(() => {
   if (canUseStation() && (updateInProgress() || !session.demo && performance.now() - lastUpdateCheck >= updateCheckInterval)) {

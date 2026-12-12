@@ -2,6 +2,10 @@
 
 const icons = {
   wave: '<path d="M3 12h2m2-4v8m5-12v16m5-13v10m4-5h1"/>',
+  moon: '<path d="M20.6 14A9 9 0 0 1 10 3.4 9 9 0 1 0 20.6 14Z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M10 2h4l.6 2.4 2 .9 2.1-1.2 2.2 3.6-1.8 1.8.3 2.4 2 1.6-1.3 4-2.6-.2-1.6 1.5-.3 2.5H8.4l-.3-2.5-1.6-1.5-2.6.2-1.3-4 2-1.6.3-2.4-1.8-1.8 2.2-3.6 2.1 1.2 2-.9z"/>',
+  rooms: '<rect x="3" y="6" width="7" height="15" rx="1.5"/><rect x="14" y="3" width="7" height="15" rx="1.5"/><circle cx="6.5" cy="15.5" r="1.5"/><circle cx="17.5" cy="12.5" r="1.5"/><path d="M6.5 10h.01M17.5 7h.01"/>',
   home: '<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
   library: '<path d="M3 5h7l2 3h9v12H3z"/><path d="M7 13h10m-10 3h6"/>',
   podcast: '<circle cx="12" cy="10" r="2"/><path d="M8 15a6 6 0 1 1 8 0m-9 4a10 10 0 1 1 10 0"/><path d="m10 15 1 6h2l1-6z"/>',

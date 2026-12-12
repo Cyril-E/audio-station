@@ -26,16 +26,18 @@
         <h3 data-title>Lecture</h3>
         <p data-artist hidden></p>
       </div>
-      <div class="multi-transport" role="group" aria-label="Commandes de lecture">
-        <button type="button" class="icon-button" data-multi-command="previous" aria-label="Titre précédent" title="Titre précédent" disabled><span data-icon="previous"></span></button>
-        <button type="button" class="icon-button multi-play" data-multi-command="play" aria-label="Lire" title="Lire" disabled><span data-icon="play"></span></button>
-        <button type="button" class="icon-button" data-multi-command="stop" aria-label="Arrêter" title="Arrêter" disabled><span data-icon="stop"></span></button>
-        <button type="button" class="icon-button" data-multi-command="next" aria-label="Titre suivant" title="Titre suivant" disabled><span data-icon="next"></span></button>
-      </div>
-      <div class="multi-volume">
-        <label><span class="multi-volume-label">Volume <span data-volume-value>—</span></span>
-          <input class="range" type="range" min="0" max="100" step="1" value="0" disabled>
-        </label>
+      <div class="multi-controls">
+        <div class="multi-transport" role="group" aria-label="Commandes de lecture">
+          <button type="button" class="icon-button" data-multi-command="previous" aria-label="Titre précédent" title="Titre précédent" disabled><span data-icon="previous"></span></button>
+          <button type="button" class="icon-button multi-play" data-multi-command="play" aria-label="Lire" title="Lire" disabled><span data-icon="play"></span></button>
+          <button type="button" class="icon-button" data-multi-command="stop" aria-label="Arrêter" title="Arrêter" disabled><span data-icon="stop"></span></button>
+          <button type="button" class="icon-button" data-multi-command="next" aria-label="Titre suivant" title="Titre suivant" disabled><span data-icon="next"></span></button>
+        </div>
+        <div class="multi-volume">
+          <label><span class="multi-volume-label">Volume <span data-volume-value>—</span></span>
+            <input class="range" type="range" min="0" max="100" step="1" value="0" disabled>
+          </label>
+        </div>
       </div>
       <p class="inline-error multi-error" data-error role="status" hidden></p>
       <footer class="multi-card-footer">

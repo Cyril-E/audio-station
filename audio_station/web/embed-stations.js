@@ -11,13 +11,13 @@ function showMessage(node, text) {
   node.hidden = !text;
 }
 
-async function api(path, data) {
+async function api(path, data, signal) {
   const options = data === undefined ? {} : {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Audio-Station": "1" },
     body: JSON.stringify(data),
   };
-  const response = await fetch(`.${path}`, options);
+  const response = await fetch(`.${path}`, { ...options, signal });
   const result = await response.json().catch(() => null);
   if (!response.ok || result === null) {
     if ((!path.startsWith("/api/auth/") && response.status === 401) || result?.code === "setup_required") checkSession();
@@ -107,8 +107,27 @@ retry.addEventListener("click", checkSession);
 const associationDialog = get("multi-station-dialog");
 associationDialog.querySelector("[data-dismiss]").addEventListener("click", () => associationDialog.close());
 const appearance = window.matchMedia?.("(prefers-color-scheme: dark)");
+// Dashboard Maison selects a theme per display independently of the OS.
+let dashboardRoot;
+if (window.parent !== window) {
+  try {
+    dashboardRoot = window.parent.document.documentElement;
+  } catch {
+    // Use the system theme if the parent document is inaccessible.
+  }
+}
 function updateAppearance() {
-  document.documentElement.dataset.mode = appearance?.matches ? "dark" : "light";
+  const theme = dashboardRoot?.dataset.theme;
+  document.documentElement.dataset.mode = ["light", "dark"].includes(theme) ? theme :
+    appearance?.matches ? "dark" : "light";
+}
+if (dashboardRoot) {
+  const observer = new MutationObserver(updateAppearance);
+  window.addEventListener("pageshow", () => {
+    observer.observe(dashboardRoot, { attributes: true, attributeFilter: ["data-theme"] });
+    updateAppearance();
+  });
+  window.addEventListener("pagehide", () => observer.disconnect());
 }
 appearance?.addEventListener?.("change", updateAppearance);
 updateAppearance();

@@ -10,6 +10,7 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
   const openMultiStation = get("multi-station-open");
   const settingsError = get("multi-station-settings-error");
   const retry = get("multi-station-retry");
+  const addStation = get("multi-station-add");
   const dialog = get("multi-station-dialog");
   const form = get("multi-station-form");
   const address = form.elements.address;
@@ -38,6 +39,7 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
   const roomControls = new Map();
   let group = null;
   let groupError = "";
+  let groupReadError = "";
   let groupBusy = "";
   let groupReading = false;
   let groupRevision = 0;
@@ -145,7 +147,10 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
   function renderGroup() {
     const rooms = group?.rooms ?? [];
     const running = Boolean(group?.active);
-    const pending = Boolean(groupBusy);
+    const pending = Boolean(groupBusy || groupReadError);
+    // The master cannot change its room list until the group has stopped.
+    addStation.disabled = running || Boolean(groupBusy);
+    addStation.title = running ? "Arrêtez le groupe pour modifier la liste des stations." : "";
     const local = cards.find((card) => card.station.id === "local");
     const player = local?.result?.player;
     const track = group?.track ?? player?.current;
@@ -155,11 +160,12 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
     const hasOfflineSelection = chosen.some((room) => !availableRooms.has(room.id));
     const starting = groupBusy === "start";
     let state = "Vérification de la disponibilité…";
-    if (running) state = `${labels[group.playback] || "À l’arrêt"} · ${rooms.length} pièces`;
-    else if (group?.available) state = "Diffusez la file de la station maître dans les pièces choisies.";
+    if (groupReadError) state = "État du groupe à vérifier.";
+    else if (running) state = `${labels[group.playback] || "À l’arrêt"} · ${rooms.length} pièces`;
+    else if (group?.available) state = "";
     else if (group || groupError) state = "La lecture synchronisée est indisponible.";
     message(get("multi-group-status"), state);
-    message(get("multi-group-error"), groupError || group?.error || "");
+    message(get("multi-group-error"), groupReadError || groupError || group?.error || "");
     groupBody.hidden = !group?.available && !running;
     get("multi-group-transport").hidden = !running;
     if (groupBody.hidden) return;
@@ -183,11 +189,12 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
       groupToggle.lastElementChild.textContent = action === "pause" ? "Mettre en pause" : "Reprendre";
     }
     groupToggle.disabled = pending || (action === "play" && !canPlay);
-    groupStop.disabled = pending;
+    groupStop.disabled = Boolean(groupBusy);
     renderGroupRooms(rooms, availableRooms, running, pending);
   }
 
   function updateGroup(result) {
+    groupReadError = "";
     group = result;
     if (result.active) {
       selectedRooms.clear();
@@ -197,19 +204,28 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
     cards.forEach(renderPlayer);
   }
 
+  // A stalled read must not block all subsequent polls. Never interrupt a command.
+  async function read(path) {
+    try {
+      return await api(path, undefined, AbortSignal.timeout?.(12000));
+    } catch (error) {
+      if (error.name === "TimeoutError") throw new Error("La station met trop de temps à répondre.");
+      throw error;
+    }
+  }
+
   async function readGroup() {
     if (groupReading || groupBusy) return;
     groupReading = true;
     const revision = groupRevision;
     try {
-      const result = await api(groupEndpoint);
+      const result = await read(groupEndpoint);
       if (active && revision === groupRevision) {
-        if (!group) groupError = "";
         updateGroup(result);
       }
-    } catch (error) {
+    } catch {
       if (active && revision === groupRevision) {
-        if (!group) groupError = error.message;
+        groupReadError = "Impossible d’actualiser le groupe. Nouvel essai automatique.";
         renderGroup();
       }
     } finally {
@@ -218,7 +234,7 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
   }
 
   async function changeGroup(command) {
-    if (groupBusy || !active) return;
+    if (groupBusy || !active || (groupReadError && command.action !== "stop")) return;
     groupBusy = command.action;
     groupError = "";
     const revision = ++groupRevision;
@@ -248,31 +264,38 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
 
   function groupPlayer(id) {
     const room = group?.active && group.rooms.find((entry) => entry.id === id);
-    if (room) return room.connected ? "Dans le groupe" : "Groupe déconnecté";
-    if (group?.active && id === "local") return "Source du groupe";
-    if (groupBusy === "start" && (id === "local" || selectedRooms.has(id))) return "Connexion au groupe…";
-    return "";
+    if (room) return room.connected
+      ? { label: "Dans le groupe", state: group.playback }
+      : { label: "Groupe déconnecté", state: "offline" };
+    if (group?.active && id === "local") return { label: "Source du groupe", state: group.playback };
+    if (groupBusy === "start" && (id === "local" || selectedRooms.has(id))) return { label: "Connexion au groupe…" };
+    return null;
   }
 
   function renderPlayer(card) {
     const { player, state, error } = card.result ?? {};
-    const current = player?.current;
+    const grouped = groupPlayer(card.station.id);
+    const synchronized = Boolean(group?.active && grouped);
     const name = player?.name || card.station.name;
-    const status = player?.playback || state;
+    const status = grouped?.state || player?.playback || state;
+    const current = synchronized ? group.track : player?.current;
+    const source = synchronized ? current?.source : player?.source;
     const external = status === "external";
     const hasQueue = player?.queueLength > 0;
     card.room.textContent = name;
-    const grouped = groupPlayer(card.station.id);
-    card.status.textContent = grouped || labels[status] || "Connexion…";
+    card.status.textContent = grouped?.label || labels[status] || "Connexion…";
     card.status.dataset.state = status || "";
     card.title.textContent = current?.liveTitle || current?.title ||
       (external ? "Diffusion en cours" : player ? "Aucun titre sélectionné" : "Lecture");
-    message(card.source, Object.hasOwn(sources, player?.source) ? sources[player.source] : "");
+    message(card.source, Object.hasOwn(sources, source) ? sources[source] : "");
+    card.track.hidden = synchronized && status === "offline";
+    card.transport.hidden = synchronized;
     message(card.artist, current?.artist || (current?.liveTitle ? current.title : "") || "");
     message(card.error, card.errorText || error || "");
     card.open.setAttribute("aria-label", `Ouvrir la station ${name}`);
     const canControl = Boolean(player?.controllable && !card.sending && !grouped && !player.receivingGroup);
-    card.edit.disabled = Boolean(grouped);
+    card.edit.disabled = addStation.disabled;
+    card.edit.title = addStation.title;
     for (const button of card.controls) {
       const command = button.dataset.multiCommand;
       button.disabled = !canControl || (command === "stop" ? status === "idle" : !hasQueue);
@@ -296,7 +319,7 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
     card.reading = true;
     const revision = card.revision;
     try {
-      const result = await api(`${endpoint}/${card.station.id}`);
+      const result = await read(`${endpoint}/${card.station.id}`);
       if (card.revision === revision) {
         card.result = result;
       }
@@ -347,6 +370,7 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
     const card = {
       station, node, open, edit, room: select("room"), status: select("status"), title: select("title"),
       source: select("source"), artist: select("artist"), error: select("error"),
+      track: node.querySelector(".multi-track"), transport: node.querySelector(".multi-controls"),
       volume: node.querySelector('input[type="range"]'), volumeValue: select("volume-value"),
       play: node.querySelector(".multi-play"), controls: node.querySelectorAll("[data-multi-command]"),
       revision: 0,
@@ -379,6 +403,7 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
 
   function showStations(stations) {
     cards = stations.map(createCard);
+    message(get("multi-count"), stations.length === 1 ? "1 pièce" : String(stations.length) + " pièces");
     grid.replaceChildren(...cards.map((card) => card.node));
     poll();
   }
@@ -389,7 +414,7 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
     retry.hidden = true;
     message(feedback, "Chargement des stations…");
     try {
-      const result = await api(endpoint);
+      const result = await read(endpoint);
       if (request !== listRequest) return;
       showStations(result.stations);
       message(feedback, "");
@@ -409,10 +434,12 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
       ++listRequest;
       ++groupRevision;
       group = null;
+      groupReadError = "";
       groupError = "";
       groupRooms.replaceChildren();
       roomControls.clear();
       cards = [];
+      get("multi-count").hidden = true;
       grid.replaceChildren();
       renderGroup();
       if (dialog.open) dialog.close();
@@ -500,7 +527,7 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
         retry.hidden = true;
         showStations(result.stations);
         const focus = edited && data.action !== "remove"
-          ? cards.find((card) => card.station.id === edited.id)?.node.querySelector("[data-edit]") : get("multi-station-add");
+          ? cards.find((card) => card.station.id === edited.id)?.node.querySelector("[data-edit]") : addStation;
         focus?.focus();
       }
     } catch (error) {
@@ -531,7 +558,7 @@ function setupMultiStation({ api, icon, fullStationPath = "" }) {
       toggle.disabled = false;
     }
   });
-  get("multi-station-add").addEventListener("click", () => openDialog());
+  addStation.addEventListener("click", () => openDialog());
   groupStart.addEventListener("click", () => {
     const ids = group.rooms.filter((room) => selectedRooms.has(room.id)).map((room) => room.id);
     changeGroup({ action: "start", ids });

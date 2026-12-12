@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#251914">
+  <meta name="theme-color" content="#f3f2ef">
   <title>MAP Station</title>
   <link rel="icon" href="/favicon.png" type="image/png" sizes="32x32">
   <link rel="stylesheet" href="/style.css">
@@ -12,7 +12,7 @@
   <script src="/multi-station.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
-<body>
+<body class="station-app">
   <section class="auth-screen" id="auth-screen" aria-labelledby="auth-title">
     <div class="panel auth-panel">
       <div class="auth-brand"><span class="brand-icon" data-icon="wave"></span>MAP Station</div>
@@ -34,189 +34,138 @@
     </div>
   </section>
 
-  <a href="#main" class="skip" data-session-only hidden>Aller au lecteur</a>
-  <aside class="sidebar" data-session-only hidden>
-    <a class="brand" href="#overview" aria-label="MAP Station, accueil">
-      <span class="brand-icon" data-icon="wave"></span>
-      <span>MAP<span class="brand-light"> Station</span></span>
-    </a>
+  <a href="#main" class="skip" data-session-only hidden>Aller au contenu</a>
+  <div id="station-view" data-session-only hidden>
+  <header class="topbar shell">
+    <div class="topbar-row">
+      <a class="brand" href="#overview" title="Retour à la lecture">
+        <span class="brand-icon"><span data-icon="wave"></span><i id="room-dot" aria-hidden="true"></i></span>
+        <span class="brand-text">
+          <span class="brand-label">MAP Station <span class="version-label" id="app-version" hidden></span></span>
+          <strong id="room-name">Connexion…</strong>
+        </span>
+      </a>
+      <span class="room-status" role="status"><span id="room-status">Connexion…</span></span>
+      <a class="room-update" href="#updates" id="room-update" hidden>
+        <span data-icon="refresh"></span><span id="room-update-label"></span>
+      </a>
+      <div class="topbar-actions">
+        <a class="output-link" href="#output" title="Choisir la sortie audio" aria-label="Choisir la sortie audio"><span data-icon="speaker"></span><span>Sortie audio</span></a>
+        <a class="icon-button" href="#settings" data-route="settings" title="Réglages" aria-label="Réglages"><span data-icon="gear"></span></a>
+        <button type="button" class="icon-button" id="theme-toggle" aria-label="Changer de thème"><span data-icon="moon"></span></button>
+      </div>
+    </div>
     <nav class="navigation" aria-label="Navigation principale">
-      <a href="#overview" data-route="overview"><span data-icon="home"></span>À l’écoute</a>
-      <a href="#multi-stations" data-route="multi-stations" hidden><span data-icon="grid"></span>Stations</a>
-      <a href="#library" data-route="library" aria-label="Bibliothèque"><span data-icon="library"></span><span class="label-wide">Bibliothèque</span><span class="label-narrow" aria-hidden="true">NAS</span></a>
+      <a href="#overview" data-route="overview"><span data-icon="disc"></span>À l’écoute</a>
+      <a href="#multi-stations" data-route="multi-stations" hidden><span data-icon="rooms"></span>Stations</a>
+      <a href="#library" data-route="library"><span data-icon="library"></span>Bibliothèque</a>
       <a href="#podcasts" data-route="podcasts"><span data-icon="podcast"></span>Podcasts</a>
       <a href="#radios" data-route="radios"><span data-icon="radio"></span>Radios</a>
       <a href="#services" data-route="services"><span data-icon="grid"></span>Services</a>
-      <a href="#settings" data-route="settings"><span data-icon="settings"></span>Réglages</a>
     </nav>
-    <div class="sidebar-footer">
-      <section class="mini-player" id="mini-player" aria-label="Mini lecteur" hidden>
-        <div class="mini-meta" aria-live="polite" aria-atomic="true">
-          <strong id="mini-title"></strong>
-          <p id="mini-artist" hidden></p>
+  </header>
+  <main class="shell" id="main" tabindex="-1">
+    <h1 class="visually-hidden" id="page-title">À l’écoute</h1>
+    <div id="overview" class="dashboard" data-page>
+      <section class="panel player" aria-label="Lecture audio">
+        <div class="player-top">
+          <span class="source-tag" id="now-source"><span data-icon="disc"></span><span>Lecteur audio</span></span>
+          <span class="playback-state" id="now-status" role="status"></span>
         </div>
-        <progress class="mini-progress" id="mini-progress" aria-label="Progression de la lecture" hidden></progress>
-        <div class="mini-transport">
-          <button type="button" class="icon-button" data-command="previous" title="Titre précédent" aria-label="Titre précédent"><span data-icon="previous"></span></button>
-          <button type="button" class="icon-button" data-command="toggle" title="Lire" aria-label="Lire"><span data-icon="play"></span></button>
-          <button type="button" class="icon-button" data-command="next" title="Titre suivant" aria-label="Titre suivant"><span data-icon="next"></span></button>
+        <div class="now">
+          <div class="cover" id="cover"><span data-icon="disc"></span><img id="artwork" alt="" hidden></div>
+          <div class="now-meta">
+            <p id="now-album" class="now-album"></p>
+            <h2 id="now-title">Rien en lecture</h2>
+            <p id="now-artist">Choisissez une source.</p>
+            <a href="#output" class="text-button" id="now-airplay-output" hidden><span data-icon="airplay"></span><span></span></a>
+            <button type="button" class="text-button" data-external-close hidden id="close-player">Fermer le navigateur <span data-icon="close"></span></button>
+            <button type="button" class="text-button" data-dialog="bluetooth" aria-haspopup="dialog" hidden id="manage-bluetooth">Gérer le Bluetooth <span data-icon="arrow"></span></button>
+            <button type="button" class="text-button" data-dialog="ytcast" aria-haspopup="dialog" hidden id="manage-ytcast">Gérer YouTube Cast <span data-icon="arrow"></span></button>
+          </div>
+        </div>
+        <div class="timeline" id="timeline">
+          <input id="seek" class="range" type="range" min="0" max="100" step="1" value="0" aria-label="Position de lecture" disabled>
+          <div class="times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
+        </div>
+        <div class="transport">
+          <button class="icon-button" data-command="shuffle" title="Lecture aléatoire" aria-label="Lecture aléatoire" aria-pressed="false"><span data-icon="shuffle"></span></button>
+          <button class="icon-button transport-step" data-command="previous" title="Titre précédent" aria-label="Titre précédent"><span data-icon="previous"></span></button>
+          <button class="play-button" data-command="toggle" title="Lire" aria-label="Lire"><span data-icon="play"></span></button>
+          <button class="icon-button transport-step" data-command="next" title="Titre suivant" aria-label="Titre suivant"><span data-icon="next"></span></button>
+          <button class="icon-button" data-command="repeat" title="Répéter la file" aria-label="Répéter la file" aria-pressed="false"><span data-icon="repeat"></span></button>
+        </div>
+        <p id="play-error" class="inline-error" hidden></p>
+      </section>
+
+      <section class="panel audio-tools" id="audio-tools" aria-labelledby="audio-tools-title">
+        <div class="player-volume">
+          <div class="volume-heading">
+            <label for="volume">Volume du lecteur</label>
+            <output id="volume-value" for="volume">–</output>
+          </div>
+          <div class="volume-control">
+            <span data-icon="volume" aria-hidden="true"></span>
+            <input type="range" id="volume" class="range" min="0" max="100" value="0"
+                   aria-describedby="volume-note" disabled>
+          </div>
+          <p class="volume-note" id="volume-note" hidden></p>
+        </div>
+        <details class="equalizer">
+          <summary>
+            <span data-icon="settings"></span><strong>Égaliseur</strong>
+            <span id="equalizer-status">À plat</span><span class="equalizer-chevron" data-icon="chevron"></span>
+          </summary>
+          <div id="equalizer-controls">
+            <fieldset aria-label="Égalisation et balance" disabled>
+              <div class="equalizer-presets">
+                <label for="equalizer-preset">
+                  <span class="stack-label">Préréglage</span>
+                  <select id="equalizer-preset" disabled><option value="">Aucun préréglage</option></select>
+                </label>
+                <button class="button secondary" type="button" id="save-equalizer-preset">Enregistrer ce réglage</button>
+              </div>
+              <p class="equalizer-gain-label">Gain (dB)</p>
+              <div class="equalizer-bands"></div>
+              <div class="stereo-balance">
+                <div class="balance-heading">
+                  <label for="balance">Balance stéréo</label>
+                  <output id="balance-value" for="balance">Centrée</output>
+                </div>
+                <div class="balance-scale">
+                  <span aria-hidden="true">Gauche</span>
+                  <input type="range" id="balance" min="-100" max="100" step="1" value="0" aria-valuetext="Centrée">
+                  <span aria-hidden="true">Droite</span>
+                </div>
+                <button class="text-button" type="button" id="center-balance" aria-label="Centrer la balance" disabled>Centrer</button>
+              </div>
+              <div class="equalizer-actions">
+                <button class="button secondary" type="button" id="equalizer-reset">Remettre à plat</button>
+              </div>
+            </fieldset>
+            <p class="equalizer-feedback" role="status" hidden></p>
+          </div>
+        </details>
+        <div class="audio-tools-header">
+          <h2 id="audio-tools-title"><span data-icon="wave"></span>Analyse audio</h2>
+          <div class="spectrum-modes" role="group" aria-label="Vue du spectre">
+            <button type="button" data-spectrum-mode="bars" aria-pressed="true">Barres</button>
+            <button type="button" data-spectrum-mode="history" aria-pressed="false">Spectrogramme</button>
+          </div>
+        </div>
+        <div class="spectrum-plot">
+          <div class="spectrum-scale" aria-hidden="true"></div>
+          <div class="spectrum-chart">
+            <canvas width="576" height="144" role="img" aria-label="Spectre des fréquences en dBFS"></canvas>
+            <p class="spectrum-message" role="status">En attente du lecteur…</p>
+          </div>
+          <div class="spectrum-frequencies" aria-hidden="true"></div>
         </div>
       </section>
-      <div class="room">
-        <span class="room-icon" data-icon="speaker"></span>
-        <div class="room-text">
-          <strong id="room-name">MAP Station</strong>
-          <small><i id="room-dot" aria-hidden="true"></i><span id="room-status">Connexion…</span></small>
-          <span class="version-label" id="app-version" hidden></span>
-        </div>
-        <a class="room-update" href="#updates" id="room-update" hidden>
-          <span data-icon="refresh" aria-hidden="true"></span><span id="room-update-label"></span>
-        </a>
-      </div>
-    </div>
-  </aside>
-  <main class="main" id="main" tabindex="-1" data-session-only hidden>
-    <header class="page-header">
-      <h1 id="page-title">À l’écoute</h1>
-      <p id="page-subtitle">Pilotez la musique de votre pièce.</p>
-    </header>
-
-    <div id="overview" class="dashboard" data-page>
-      <div class="left-column">
-        <section class="panel player" aria-label="Lecture audio">
-          <div class="player-top">
-            <span class="source-tag" id="now-source"><span data-icon="disc"></span><span>Lecteur audio</span></span>
-            <span class="playback-state" id="now-status"></span>
-          </div>
-          <div class="now">
-            <div class="cover" id="cover"><span data-icon="disc"></span><img id="artwork" alt="" hidden></div>
-            <div class="now-meta">
-              <p id="now-album" class="now-album"></p>
-              <h2 id="now-title">Rien en lecture</h2>
-              <p id="now-artist">Choisissez une source.</p>
-              <a href="#settings" class="text-button" id="now-airplay-output" hidden><span data-icon="airplay"></span><span></span></a>
-              <button type="button" class="text-button" data-external-close hidden id="close-player">Fermer le navigateur <span data-icon="close"></span></button>
-              <button type="button" class="text-button" data-dialog="bluetooth" aria-haspopup="dialog" hidden id="manage-bluetooth">Gérer le Bluetooth <span data-icon="arrow"></span></button>
-              <button type="button" class="text-button" data-dialog="ytcast" aria-haspopup="dialog" hidden id="manage-ytcast">Gérer YouTube Cast <span data-icon="arrow"></span></button>
-            </div>
-          </div>
-          <div class="timeline" id="timeline">
-            <input id="seek" class="range" type="range" min="0" max="100" step="1" value="0" aria-label="Position de lecture" disabled>
-            <div class="times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
-          </div>
-          <div class="transport">
-            <button class="icon-button" data-command="shuffle" title="Lecture aléatoire" aria-label="Lecture aléatoire" aria-pressed="false"><span data-icon="shuffle"></span></button>
-            <button class="icon-button transport-step" data-command="previous" title="Titre précédent" aria-label="Titre précédent"><span data-icon="previous"></span></button>
-            <button class="play-button" data-command="toggle" title="Lire" aria-label="Lire"><span data-icon="play"></span></button>
-            <button class="icon-button transport-step" data-command="next" title="Titre suivant" aria-label="Titre suivant"><span data-icon="next"></span></button>
-            <button class="icon-button" data-command="repeat" title="Répéter la file" aria-label="Répéter la file" aria-pressed="false"><span data-icon="repeat"></span></button>
-          </div>
-          <p id="play-error" class="inline-error" hidden></p>
-        </section>
-
-        <section class="panel audio-tools" id="audio-tools" aria-labelledby="audio-tools-title">
-          <div class="audio-tools-header">
-            <h2 id="audio-tools-title">Analyse audio</h2>
-            <div class="spectrum-modes" role="group" aria-label="Vue du spectre">
-              <button type="button" data-spectrum-mode="bars" aria-pressed="true">Barres</button>
-              <button type="button" data-spectrum-mode="history" aria-pressed="false">Spectrogramme</button>
-            </div>
-          </div>
-          <div class="spectrum-plot">
-            <div class="spectrum-scale" aria-hidden="true"></div>
-            <div class="spectrum-chart">
-              <canvas width="576" height="144" role="img" aria-label="Spectre des fréquences en dBFS"></canvas>
-              <p class="spectrum-message" role="status">En attente du lecteur…</p>
-            </div>
-            <div class="spectrum-frequencies" aria-hidden="true"></div>
-          </div>
-          <div class="player-volume">
-            <div class="volume-heading">
-              <label for="volume">Volume du lecteur</label>
-              <output id="volume-value" for="volume">–</output>
-            </div>
-            <div class="volume-control">
-              <span data-icon="volume" aria-hidden="true"></span>
-              <input type="range" id="volume" class="range" min="0" max="100" value="0"
-                     aria-describedby="volume-note" disabled>
-            </div>
-            <p class="volume-note" id="volume-note" hidden></p>
-          </div>
-          <details class="equalizer">
-            <summary>
-              <span data-icon="settings"></span><strong>Égaliseur</strong>
-              <span id="equalizer-status">À plat</span><span class="equalizer-chevron" data-icon="chevron"></span>
-            </summary>
-            <div id="equalizer-controls">
-              <fieldset aria-label="Égalisation et balance" disabled>
-                <div class="equalizer-presets">
-                  <label for="equalizer-preset">
-                    <span class="stack-label">Préréglage</span>
-                    <select id="equalizer-preset" disabled><option value="">Aucun préréglage</option></select>
-                  </label>
-                  <button class="button secondary" type="button" id="save-equalizer-preset">Enregistrer ce réglage</button>
-                </div>
-                <p class="equalizer-gain-label">Gain (dB)</p>
-                <div class="equalizer-bands"></div>
-                <div class="stereo-balance">
-                  <div class="balance-heading">
-                    <label for="balance">Balance stéréo</label>
-                    <output id="balance-value" for="balance">Centrée</output>
-                  </div>
-                  <div class="balance-scale">
-                    <span aria-hidden="true">Gauche</span>
-                    <input type="range" id="balance" min="-100" max="100" step="1" value="0" aria-valuetext="Centrée">
-                    <span aria-hidden="true">Droite</span>
-                  </div>
-                  <button class="text-button" type="button" id="center-balance" aria-label="Centrer la balance" disabled>Centrer</button>
-                </div>
-                <div class="equalizer-actions">
-                  <button class="button secondary" type="button" id="equalizer-reset">Remettre à plat</button>
-                </div>
-              </fieldset>
-              <p class="equalizer-feedback" role="status" hidden></p>
-            </div>
-          </details>
-        </section>
-
-        <section class="sources" aria-labelledby="source-title">
-          <h2 id="source-title">Sources audio</h2>
-          <div class="source-grid">
-            <button class="source-card" data-dialog="airplay">
-              <span class="source-icon green" data-icon="airplay"></span><span class="source-arrow" data-icon="arrow"></span>
-              <strong>AirPlay</strong><small id="airplay-card-status">Récepteur réseau</small>
-            </button>
-            <div class="source-card bluetooth-source" id="bluetooth-card">
-              <button type="button" class="bluetooth-source-main" data-dialog="bluetooth" aria-haspopup="dialog">
-                <span class="source-icon blue" data-icon="bluetooth"></span><span class="source-arrow" data-icon="arrow"></span>
-                <strong>Bluetooth</strong><small id="bluetooth-card-status">Vérification…</small>
-              </button>
-              <button type="button" class="text-button bluetooth-shortcut" id="pair-bluetooth" data-dialog="bluetooth"
-                data-bluetooth="pair" aria-haspopup="dialog" aria-describedby="bluetooth-card-status" hidden disabled>Jumeler un appareil</button>
-            </div>
-            <a class="source-card" href="#library">
-              <span class="source-icon sand" data-icon="library"></span><span class="source-arrow" data-icon="arrow"></span>
-              <strong>Bibliothèque NAS</strong><small id="library-card-status">Musique du réseau</small>
-            </a>
-            <a class="source-card" href="#podcasts">
-              <span class="source-icon lavender" data-icon="podcast"></span><span class="source-arrow" data-icon="arrow"></span>
-              <strong>Podcasts</strong><small>Catalogue Apple et flux RSS</small>
-            </a>
-            <a class="source-card" href="#radios">
-              <span class="source-icon rose" data-icon="radio"></span><span class="source-arrow" data-icon="arrow"></span>
-              <strong>Radios</strong><small>Écoute en direct</small>
-            </a>
-            <button type="button" class="source-card" data-dialog="ytcast" aria-haspopup="dialog" id="ytcast-card">
-              <span class="source-icon rose" data-icon="video"></span><span class="source-arrow" data-icon="arrow"></span>
-              <strong>YouTube Cast</strong><small id="ytcast-card-status">Vérification…</small>
-            </button>
-          </div>
-        </section>
-      </div>
 
       <section class="panel queue-panel" aria-labelledby="queue-title">
         <div class="queue-header">
-          <div><h2 id="queue-title">File d’attente</h2><p id="queue-count">Aucun titre</p></div>
+          <div><h2 id="queue-title"><span data-icon="queue"></span>File d’attente</h2><p id="queue-count">Aucun titre</p></div>
           <button id="clear-queue" class="icon-button" data-dialog="clear" title="Vider la file" aria-label="Vider la file" disabled><span data-icon="trash"></span></button>
         </div>
         <p class="queue-reorder-hint" id="queue-reorder-hint" hidden>Glissez un titre par sa poignée ou utilisez les flèches du clavier.</p>
@@ -227,11 +176,45 @@
         <p class="queue-note" id="queue-note" hidden></p>
         <button id="queue-more" class="button secondary more" type="button" hidden>Afficher la suite</button>
       </section>
+
+      <section class="sources" aria-labelledby="source-title">
+        <h2 id="source-title"><span data-icon="grid"></span>Sources audio</h2>
+        <div class="source-grid">
+          <button class="source-card" data-dialog="airplay">
+            <span class="source-icon green" data-icon="airplay"></span><span class="source-arrow" data-icon="arrow"></span>
+            <strong>AirPlay</strong><small id="airplay-card-status">Récepteur réseau</small>
+          </button>
+          <div class="source-card bluetooth-source" id="bluetooth-card">
+            <button type="button" class="bluetooth-source-main" data-dialog="bluetooth" aria-haspopup="dialog">
+              <span class="source-icon blue" data-icon="bluetooth"></span><span class="source-arrow" data-icon="arrow"></span>
+              <strong>Bluetooth</strong><small id="bluetooth-card-status">Vérification…</small>
+            </button>
+            <button type="button" class="text-button bluetooth-shortcut" id="pair-bluetooth" data-dialog="bluetooth"
+              data-bluetooth="pair" aria-haspopup="dialog" aria-describedby="bluetooth-card-status" hidden disabled>Jumeler un appareil</button>
+          </div>
+          <a class="source-card" href="#library">
+            <span class="source-icon sand" data-icon="library"></span><span class="source-arrow" data-icon="arrow"></span>
+            <strong>Bibliothèque</strong><small id="library-card-status">Musique du réseau</small>
+          </a>
+          <a class="source-card" href="#podcasts">
+            <span class="source-icon lavender" data-icon="podcast"></span><span class="source-arrow" data-icon="arrow"></span>
+            <strong>Podcasts</strong><small>Catalogue Apple et flux RSS</small>
+          </a>
+          <a class="source-card" href="#radios">
+            <span class="source-icon rose" data-icon="radio"></span><span class="source-arrow" data-icon="arrow"></span>
+            <strong>Radios</strong><small>Écoute en direct</small>
+          </a>
+          <button type="button" class="source-card" data-dialog="ytcast" aria-haspopup="dialog" id="ytcast-card">
+            <span class="source-icon rose" data-icon="video"></span><span class="source-arrow" data-icon="arrow"></span>
+            <strong>YouTube Cast</strong><small id="ytcast-card-status">Vérification…</small>
+          </button>
+        </div>
+      </section>
     </div>
 
     <!-- stations-section -->
 
-    <section id="library" class="panel work-panel" data-page hidden aria-label="Bibliothèques">
+    <section id="library" class="panel work-panel" data-page hidden aria-label="Bibliothèque">
       <label class="source-picker" for="library-source"><span class="stack-label">Bibliothèque</span>
         <select id="library-source"><option value="">Musique du Pi et partages NAS</option></select>
       </label>
@@ -285,7 +268,7 @@
       </section>
       <div class="tools">
         <form id="podcast-search" class="search-form">
-          <label class="field search-field"><span data-icon="search"></span><input name="query" type="search" aria-label="Chercher dans Apple Podcasts" placeholder="Chercher dans Apple Podcasts" required minlength="2" maxlength="120"></label>
+          <label class="field search-field"><span data-icon="search"></span><input name="query" type="search" aria-label="Chercher dans Apple Podcasts" placeholder="Chercher un podcast" required minlength="2" maxlength="120"></label>
           <select name="country" aria-label="Pays du catalogue Apple Podcasts">
             <option value="FR">France</option><option value="BE">Belgique</option><option value="CH">Suisse</option><option value="CA">Canada</option><option value="US">États-Unis</option><option value="GB">Royaume-Uni</option>
           </select>
@@ -345,8 +328,16 @@
     </section>
 
     <section id="settings" class="settings-layout" data-page hidden aria-label="Réglages">
+      <nav class="settings-shortcuts" aria-label="Accès rapide aux réglages">
+        <a href="#output">Sortie audio</a>
+        <a href="#network">Partages réseau</a>
+        <a href="#dlna">DLNA</a>
+        <a href="#appearance">Apparence</a>
+        <a href="#updates">Mises à jour</a>
+        <a href="#rooms">Multi-stations</a>
+      </nav>
       <section class="settings-column" aria-labelledby="hardware-settings-title">
-        <h2 id="hardware-settings-title">Matériel et réseau</h2>
+        <h2 id="hardware-settings-title"><span data-icon="speaker"></span>Matériel et réseau</h2>
         <form class="panel work-panel" id="settings-form">
           <h3>Identité de la station</h3>
           <div class="settings-names">
@@ -357,8 +348,8 @@
           <label class="check-row"><input type="checkbox" name="airplayEnabled"><span><strong>Activer AirPlay</strong><small>Affiche le récepteur AirPlay dans les sorties audio de vos appareils Apple.</small></span></label>
           <button class="button primary" type="submit">Enregistrer</button>
         </form>
-        <section class="panel work-panel detail-panel">
-          <h3>Sortie audio</h3>
+        <section class="panel work-panel detail-panel" id="output">
+          <h3 tabindex="-1">Sortie audio</h3>
           <dl><div><dt>Sortie configurée</dt><dd id="setting-output">—</dd></div></dl>
           <form class="fields" id="outputs-form">
             <label><span class="stack-label">Sortie locale</span><select name="device" id="audio-output" required disabled><option value="">Détection des sorties…</option></select></label>
@@ -417,8 +408,8 @@
             <span data-icon="refresh" aria-hidden="true"></span>Redémarrer
           </button>
         </section>
-        <section class="panel work-panel detail-panel">
-          <h3>Bibliothèques réseau</h3>
+        <section class="panel work-panel detail-panel" id="network">
+          <h3 tabindex="-1">Bibliothèques réseau</h3>
           <div class="results" id="network-libraries"></div>
           <form class="fields" id="network-library-form">
             <label><span class="stack-label">Nom du partage</span><input name="name" type="text" placeholder="Musique du NAS" maxlength="50" required></label>
@@ -434,8 +425,8 @@
             <button class="button primary" type="submit">Ajouter le partage</button>
           </form>
         </section>
-        <section class="panel work-panel detail-panel">
-          <h3>Serveurs DLNA / UPnP</h3>
+        <section class="panel work-panel detail-panel" id="dlna">
+          <h3 tabindex="-1">Serveurs DLNA / UPnP</h3>
           <div class="results" id="saved-dlna"></div>
           <button class="button secondary" type="button" id="discover-dlna"><span data-icon="search"></span>Détecter les serveurs</button>
           <p class="settings-hint" id="dlna-discovery-status" role="status"></p>
@@ -459,9 +450,9 @@
         </section>
       </section>
       <section class="settings-column" aria-labelledby="software-settings-title">
-        <h2 id="software-settings-title">Logiciel</h2>
-        <section class="panel work-panel detail-panel">
-          <h3>Apparence</h3>
+        <h2 id="software-settings-title"><span data-icon="settings"></span>Logiciel</h2>
+        <section class="panel work-panel detail-panel" id="appearance">
+          <h3 tabindex="-1">Apparence</h3>
           <form id="appearance-form" class="fields" aria-label="Apparence de ce navigateur">
             <label><span class="stack-label">Mode d’affichage</span><select name="mode">
               <option value="system">Suivre le système</option>
@@ -520,8 +511,8 @@
           </form>
           <p class="inline-error" id="backup-error" role="status" hidden></p>
         </section>
-        <section class="panel work-panel">
-          <h3>Interface multi-stations</h3>
+        <section class="panel work-panel" id="rooms">
+          <h3 tabindex="-1">Interface multi-stations</h3>
           <p class="settings-hint">Choisissez cette MAP Station comme maître pour afficher et piloter les autres pièces.</p>
           <div class="settings-actions">
             <button type="button" class="button secondary" id="multi-station-toggle" aria-pressed="false">Activer</button>
@@ -591,6 +582,22 @@
       </section>
     </section>
   </main>
+  </div>
+  <section class="mini-player panel" id="mini-player" aria-label="Mini-lecteur" hidden>
+    <a class="mini-meta" href="#overview" title="Retour à la lecture">
+      <span class="mini-icon" data-icon="wave"></span>
+      <span class="mini-track" aria-live="polite" aria-atomic="true">
+        <strong id="mini-title"></strong>
+        <span id="mini-artist" hidden></span>
+      </span>
+    </a>
+    <div class="mini-transport">
+      <button type="button" class="icon-button" data-command="previous" title="Titre précédent" aria-label="Titre précédent"><span data-icon="previous"></span></button>
+      <button type="button" class="icon-button" data-command="toggle" title="Lire" aria-label="Lire"><span data-icon="play"></span></button>
+      <button type="button" class="icon-button" data-command="next" title="Titre suivant" aria-label="Titre suivant"><span data-icon="next"></span></button>
+    </div>
+    <progress class="mini-progress" id="mini-progress" aria-label="Progression de la lecture" hidden></progress>
+  </section>
 
   <!-- stations-components -->
 

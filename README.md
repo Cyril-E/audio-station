@@ -17,6 +17,21 @@ MAP Station (*Multi-source Audio Player*) est un lecteur réseau pour Raspberry 
 
 Sources techniques [Shairport Sync](https://github.com/mikebrady/shairport-sync), [MPD](https://mpd.readthedocs.io/en/stable/user.html), [catalogue Apple](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/Searching.html), [RSS Apple Podcasts](https://podcasters.apple.com/support/823-podcast-requirements), [lecteur web Apple Music](https://support.apple.com/en-gb/guide/music-web-review/apdm8de77edb/web).
 
+## Piloter la musique
+
+La barre du haut indique la pièce et la version de MAP Station. Utilisez l’icône
+d’enceinte pour choisir la sortie audio et la roue dentée pour accéder aux réglages.
+Le bouton lune ou soleil change le thème de ce navigateur.
+
+Sur un grand écran, **À l’écoute** place la file d’attente à côté du lecteur.
+Le volume et l’égaliseur restent sous les commandes de lecture. Sur téléphone,
+un mini-lecteur apparaît en bas de l’écran quand les commandes sortent du champ.
+Touchez le titre pour revenir au lecteur.
+
+Sur la station maître, **Stations** regroupe les commandes et le volume de chaque pièce.
+La [vue intégrée au tableau de bord](docs/installation.md#intégrer-la-vue-stations-dans-un-tableau-de-bord)
+suit son mode clair ou sombre. Chaque pièce garde sa propre interface.
+
 ## Analyse audio à l’écoute
 
 La page **À l’écoute** affiche un spectre en barres ou un spectrogramme défilant
@@ -34,7 +49,8 @@ Dans l’égaliseur, la **Balance stéréo** atténue le canal opposé à la dir
 Les sources multicanales sont mixées en stéréo lorsque la balance est décalée.
 **Enregistrer ce réglage** mémorise les dix gains et la balance sous le nom choisi.
 Sélectionnez un préréglage dans la liste de l’égaliseur pour le retrouver
-et l’appliquer automatiquement. Les préréglages sont enregistrés sur la station.
+et l’appliquer automatiquement. L’égaliseur replié affiche le nom du préréglage actif.
+La station conserve les préréglages et le navigateur mémorise la vue du spectre.
 
 ## Installation sur le Pi
 
@@ -71,6 +87,20 @@ python3 -m audio_station.server --demo
 ```
 
 Ouvrez [l’aperçu local](http://127.0.0.1:8080). Les titres de démonstration simulent les commandes de lecture. La recherche de podcasts interroge le catalogue et les flux publics.
+
+### Tests de l’interface
+
+Les tests facultatifs démarrent leur propre serveur de démonstration sur le Mac.
+Ils utilisent Node.js et Playwright. Pour les lancer depuis la racine du dépôt
+avec les dépendances dans un dossier temporaire, exécutez les commandes suivantes.
+
+```sh
+outils=$(mktemp -d)
+npm install --prefix "$outils" --no-save playwright@1.58.2
+"$outils/node_modules/.bin/playwright" install chromium webkit
+NODE_PATH="$outils/node_modules" node --test tests/web.test.cjs
+NODE_PATH="$outils/node_modules" MAP_BROWSER=webkit node --test tests/web.test.cjs
+```
 
 ## Pochette de démonstration
 

@@ -130,13 +130,13 @@ La bêta permet de choisir un récepteur et de lui envoyer une radio publique HT
 
 ## Bibliothèque locale et file d’attente
 
-Dans **Bibliothèques**, déposez des fichiers audio sur la zone d’import ou cliquez pour les sélectionner. La station les conserve dans `/srv/audio-station/music/audio-station-imports` et les indexe dans **Fichiers déposés sur le Pi**. La limite est de 512 Mio par fichier. Un fichier portant le même nom est refusé pour préserver le morceau enregistré.
+Dans **Bibliothèque**, déposez des fichiers audio sur la zone d’import ou cliquez pour les sélectionner. La station les conserve dans `/srv/audio-station/music/audio-station-imports` et les indexe dans **Fichiers déposés sur le Pi**. La limite est de 512 Mio par fichier. Un fichier portant le même nom est refusé pour préserver le morceau enregistré.
 
-Dans **Bibliothèques → Gérer les fichiers déposés**, utilisez la corbeille à côté du fichier, puis confirmez sa suppression définitive du Pi. La liste affiche aussi les fichiers en attente d’indexation. MAP Station retire le titre de la bibliothèque et de la file d’attente lors de la réindexation. Pour supprimer le titre sélectionné pendant la lecture ou la pause, arrêtez le lecteur ou choisissez un autre morceau.
+Dans **Bibliothèque → Gérer les fichiers déposés**, utilisez la corbeille à côté du fichier, puis confirmez sa suppression définitive du Pi. La liste affiche aussi les fichiers en attente d’indexation. MAP Station retire le titre de la bibliothèque et de la file d’attente lors de la réindexation. Pour supprimer le titre sélectionné pendant la lecture ou la pause, arrêtez le lecteur ou choisissez un autre morceau.
 
 Si le dossier musical principal du Pi correspond à un montage NAS, utilisez un dossier musical local et ajoutez le NAS dans les réglages de bibliothèques réseau pour activer le dépôt sur le Pi.
 
-Dans la file d’attente, utilisez la poignée d’un morceau pour le déplacer sans interrompre le morceau en cours. Au clavier, la poignée permet aussi de déplacer un titre. Le mini-lecteur reste disponible pendant la lecture et la pause.
+Dans la file d’attente, utilisez la poignée d’un morceau pour le déplacer sans interrompre le morceau en cours. Au clavier, la poignée permet aussi de déplacer un titre.
 
 ### Partager le dossier des dépôts sur le réseau
 
@@ -146,13 +146,13 @@ Quand le partage est actif, copiez son adresse et son nom d’utilisateur. Cliqu
 
 Sur le Mac, choisissez **Finder → Aller → Se connecter au serveur**, puis saisissez l’adresse affichée, par exemple `smb://nom-du-pi.local/AudioStation`. Sélectionnez **Utilisateur référencé** et utilisez le compte et le mot de passe SMB. Le partage est chiffré et accessible depuis le réseau local. [Connexion SMB depuis le Finder](https://support.apple.com/guide/mac-help/connect-mac-shared-computers-servers-mchlp1140/mac).
 
-Vous pouvez copier des fichiers et des sous-dossiers dans le partage. MAP Station indexe les changements dans **Bibliothèques → Fichiers déposés sur le Pi**. Pour fermer le partage, utilisez **Désactiver le partage SMB** dans les réglages.
+Vous pouvez copier des fichiers et des sous-dossiers dans le partage. MAP Station indexe les changements dans **Bibliothèque → Fichiers déposés sur le Pi**. Pour fermer le partage, utilisez **Désactiver le partage SMB** dans les réglages.
 
 ## Bibliothèque NAS
 
 Dans **Réglages → Bibliothèques réseau**, donnez un nom à votre partage et saisissez son adresse, par exemple `smb://nas.local/Musique` ou `nfs://nas.local/export/musique?version=4`. Si SMB exige une connexion, indiquez le nom d’utilisateur et le mot de passe dans **Identifiants SMB**. Préférez un compte NAS en lecture seule. Les données du compte restent dans le dossier de données privé de la station.
 
-Une fois le partage connecté, ouvrez-le dans **Bibliothèques → Dossiers et partages NAS**. La première indexation peut prendre du temps. Le bouton **Indexer le NAS** actualise les dossiers et les partages enregistrés. Pour NFS, l’export doit autoriser la lecture depuis le Pi. [Accès aux partages réseau avec MPD](https://mpd.readthedocs.io/en/stable/protocol.html#mounts-and-neighbors).
+Une fois le partage connecté, ouvrez-le dans **Bibliothèque → Dossiers et partages NAS**. La première indexation peut prendre du temps. Le bouton **Indexer la bibliothèque** actualise les dossiers et les partages enregistrés. Pour NFS, l’export doit autoriser la lecture depuis le Pi. [Accès aux partages réseau avec MPD](https://mpd.readthedocs.io/en/stable/protocol.html#mounts-and-neighbors).
 
 Un partage déjà monté par le système reste accessible sous `/srv/audio-station/music`. Le point de montage peut être défini avec `AUDIO_STATION_MUSIC` dans `/etc/audio-station.env`. Pour cette méthode, voici un exemple SMB dans `/etc/fstab`. Remplacez le NAS, le partage et les identifiants numériques. Utilisez ceux du compte `audio-station` en mode Lite ou ceux du compte du bureau en mode Desktop.
 
@@ -164,11 +164,11 @@ Placez `username=…` et `password=…` dans `/etc/audio-station-nas`, accessibl
 
 ## Serveurs DLNA / UPnP
 
-Dans **Réglages → Serveurs DLNA / UPnP**, cliquez sur **Détecter les serveurs**, puis ajoutez le serveur voulu. Il apparaît ensuite dans le sélecteur de **Bibliothèques**. Parcourez ses dossiers, lancez un titre ou ajoutez-le à la file d’attente. Le Pi et le serveur doivent partager un réseau local IPv4 où la découverte SSDP circule. L’interface affiche les ressources audio proposées par le serveur via HTTP.
+Dans **Réglages → Serveurs DLNA / UPnP**, cliquez sur **Détecter les serveurs**, puis ajoutez le serveur voulu. Il apparaît ensuite dans le sélecteur de **Bibliothèque**. Parcourez ses dossiers, lancez un titre ou ajoutez-le à la file d’attente. Le Pi et le serveur doivent partager un réseau local IPv4 où la découverte SSDP circule. L’interface affiche les ressources audio proposées par le serveur via HTTP.
 
 Dans un dossier DLNA, **Lire le dossier** lance le premier morceau et poursuit dans l’ordre fourni par le serveur. Cette action désactive la lecture aléatoire. **Ajouter le dossier à la file** place tous ses morceaux en fin de file et laisse la lecture en cours continuer. Les deux actions incluent les sous-dossiers.
 
-Pendant la lecture ou la pause, le mini-lecteur de la barre latérale affiche le titre, la progression et les commandes pour reprendre la lecture ou changer de morceau.
+Pendant la lecture ou la pause, le mini-lecteur apparaît en bas de l’écran si vous faites défiler **À l’écoute** au-delà du lecteur ou si vous ouvrez la bibliothèque, les podcasts, les radios, les services ou les réglages. Touchez le titre pour revenir à **À l’écoute**. Dans **Stations**, chaque pièce dispose de ses propres commandes.
 
 ## Radios Internet
 
@@ -186,7 +186,9 @@ Lorsque vous rouvrez un épisode interrompu, **Reprendre à…** indique la posi
 
 ## Apparence et sauvegarde
 
-Dans **Réglages → Apparence**, choisissez le mode clair, sombre ou celui du système et une palette. **Maison** reprend les couleurs des tableaux de bord Maison et s’applique par défaut. Le choix est conservé dans le navigateur utilisé.
+En haut de l’écran, utilisez le bouton en forme d’enceinte pour accéder à **Sortie audio** et la roue dentée pour ouvrir **Réglages**. Les raccourcis des réglages donnent directement accès aux partages réseau, aux serveurs DLNA, à l’apparence, aux mises à jour et au mode multi-stations.
+
+Le bouton lune ou soleil passe du mode clair au mode sombre et inversement. Dans **Réglages → Apparence**, choisissez le mode clair, sombre ou celui du système et une palette. **Maison** reprend les couleurs des tableaux de bord Maison et s’applique par défaut. Le navigateur mémorise ce choix et la dernière vue de l’analyse audio, **Barres** ou **Spectrogramme**.
 
 Dans **Réglages → Sauvegarde des réglages**, téléchargez le fichier JSON ou restaurez une sauvegarde. Le fichier contient l’identité, la sortie audio, les bibliothèques et l’apparence. La restauration ajoute les bibliothèques sauvegardées et conserve les autres. Elle conserve les identifiants SMB déjà enregistrés pour une adresse et demande de les ressaisir si le partage protégé n’existe pas sur le Pi. Les identifiants, sessions, jetons MCP et API, fichiers audio, favoris de podcasts et états de lecture restent sur la station.
 
@@ -211,11 +213,15 @@ Le maître et les autres stations doivent pouvoir se joindre sur le réseau priv
 2. Dans **Stations → Lecture synchronisée**, cochez au moins deux pièces disponibles, puis choisissez **Lire en groupe**. La file d’attente de la station maître alimente toutes les pièces cochées.
 3. Réglez le **Volume par pièce**, ou suspendez la lecture de tout le groupe avec **Mettre en pause**. **Arrêter le groupe** rend les commandes individuelles aux pièces.
 
+Si le maître ne parvient plus à actualiser l’état du groupe, il affiche un avertissement et réessaie automatiquement. **Arrêter le groupe** reste accessible si un groupe était actif au dernier relevé.
+
 La lecture synchronisée nécessite MAP Station 1.15.1 ou une version ultérieure sur le maître et dans chaque pièce sélectionnée. Lisez le groupe depuis la bibliothèque, les radios ou les podcasts du maître.
 
 ### Intégrer la vue Stations dans un tableau de bord
 
 La vue **Stations** sans menu est accessible sous `/embed/stations/` sur le maître. Elle s’intègre dans une iframe de même origine via le serveur web du tableau de bord. Au premier accès sur ce tableau de bord, connectez-vous avec le compte MAP Station.
+
+La vue reprend le mode clair ou sombre du tableau de bord si la page parente de même origine utilise `data-theme="light"` ou `data-theme="dark"` sur la balise `<html>`. Elle suit les changements de thème à l’écran et conserve les préférences de l’interface individuelle. En l’absence de thème explicite, elle suit celui du système.
 
 Exemple pour Nginx. Remplacez `map-station.local` par l’adresse du maître.
 
@@ -288,7 +294,7 @@ Le récepteur utilise une instance MPD séparée accessible uniquement depuis le
 
 ## Mettre à jour
 
-La version est affichée dans le cadre de la station en bas de la barre latérale. Quand une mise à jour est disponible, cliquez sur son indication pour ouvrir **Mises à jour** dans les réglages. Vous pouvez aussi y vérifier la dernière version stable et lancer son installation. La station redémarre pour charger la nouvelle version. Les réglages et données sont conservés.
+La version figure en haut de la page, à côté du nom MAP Station, au-dessus du nom de la pièce. Quand une mise à jour est disponible, cliquez sur son indication pour ouvrir **Mises à jour** dans les réglages. Vous pouvez aussi y vérifier la dernière version stable et lancer son installation. La station redémarre pour charger la nouvelle version. Les réglages et données sont conservés.
 
 Vous pouvez aussi relancer la commande d’installation GitHub avec le mode correspondant à l’installation. [Versions publiées](https://github.com/Cyril-E/audio-station/releases).
 
